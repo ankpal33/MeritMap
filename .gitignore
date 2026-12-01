@@ -1,0 +1,124 @@
+# =============================================================================
+# MeritMap - root .gitignore (single repository: meritMap_fe/ + meritMap_be/)
+# Patterns without a leading slash apply at every directory level, so they
+# cover both applications.
+# =============================================================================
+
+# --- Dependencies -----------------------------------------------------------
+node_modules/
+.pnp
+.pnp.*
+.yarn/
+.npm/
+jspm_packages/
+
+# --- Build output -----------------------------------------------------------
+dist/
+build/
+out/
+.webpack/
+.cache/
+.parcel-cache/
+.turbo/
+*.tsbuildinfo
+
+# --- Test, coverage and generated test artifacts ----------------------------
+coverage/
+.nyc_output/
+test-results/
+playwright-report/
+playwright/.cache/
+junit.xml
+*.lcov
+
+# --- Environment files and secrets ------------------------------------------
+# Real environment files are never committed.
+.env
+.env.*
+*.env
+# Templates ARE committed (must stay below the rules above).
+!.env.example
+!.env.*.example
+!*.env.example
+
+# Keys, certificates and credential material
+*.pem
+*.key
+*.p12
+*.pfx
+*.crt
+*.cer
+*.der
+*.jks
+*.keystore
+id_rsa
+id_rsa.*
+id_ed25519
+id_ed25519.*
+*credentials*.json
+*service-account*.json
+*secrets*.json
+*.secret
+*.secrets
+secrets/
+.secrets/
+
+# Supabase CLI local state (meritMap_be/supabase/migrations/ IS tracked)
+.supabase/
+supabase/.branches/
+supabase/.temp/
+supabase/.env
+supabase/.env.*
+supabase/seed.local.sql
+
+# --- Logs and temporary files -----------------------------------------------
+logs/
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+report.[0-9]*.[0-9]*.[0-9]*.[0-9]*.json
+*.tmp
+*.temp
+*.swp
+*.swo
+*~
+.tmp/
+tmp/
+temp/
+*.pid
+*.pid.lock
+
+# --- Local assistant scratch state ------------------------------------------
+.bob/tmp/
+
+# --- Tool caches ------------------------------------------------------------
+.eslintcache
+.stylelintcache
+
+# --- Operating system files -------------------------------------------------
+.DS_Store
+.AppleDouble
+.LSOverride
+._*
+.Spotlight-V100
+.Trashes
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+$RECYCLE.BIN/
+
+# --- IDE and editor files ---------------------------------------------------
+.idea/
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json.example
+*.iml
+*.sublime-project
+*.sublime-workspace
+.project
+.classpath
+.settings/
+.history/
+*.code-workspace

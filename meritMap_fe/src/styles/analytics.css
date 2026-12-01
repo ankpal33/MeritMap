@@ -1,0 +1,486 @@
+/* ==========================================================================
+   MeritMap - Analytics Styles (Phase 7)
+   ========================================================================== */
+
+.analytics-page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+  padding-bottom: var(--space-12);
+}
+
+.analytics-header-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-4);
+}
+
+.analytics-header-title {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.analytics-header-title h1 {
+  font-size: var(--font-2xl);
+  font-weight: 700;
+  color: var(--color-slate-900);
+  margin: 0;
+}
+
+.analytics-header-title p {
+  font-size: var(--font-sm);
+  color: var(--color-slate-500);
+  margin: 0;
+}
+
+.analytics-controls {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+}
+
+.analytics-filter-select {
+  padding: 0.5rem 0.875rem;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--color-slate-200);
+  background-color: var(--color-surface);
+  color: var(--color-slate-700);
+  font-size: var(--font-sm);
+  font-weight: 500;
+  outline: none;
+  cursor: pointer;
+  transition: all var(--transition-fast);
+}
+
+.analytics-filter-select:focus {
+  border-color: var(--color-brand-500);
+  box-shadow: 0 0 0 3px rgba(109, 94, 246, 0.12);
+}
+
+/* Tab Navigation */
+.analytics-tabs {
+  display: flex;
+  gap: var(--space-2);
+  border-bottom: 1px solid var(--color-slate-200);
+  padding-bottom: 2px;
+}
+
+.analytics-tab-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-4);
+  font-size: var(--font-sm);
+  font-weight: 600;
+  color: var(--color-slate-500);
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  border-top: none;
+  border-left: none;
+  border-right: none;
+  cursor: pointer;
+  transition: all var(--transition-fast);
+}
+
+.analytics-tab-btn:hover {
+  color: var(--color-slate-800);
+}
+
+.analytics-tab-btn.active {
+  color: var(--color-brand-600);
+  border-bottom-color: var(--color-brand-600);
+}
+
+.analytics-tab-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0.125rem 0.375rem;
+  border-radius: 9999px;
+  font-size: 0.75rem;
+  font-weight: 700;
+  background-color: var(--color-slate-100);
+  color: var(--color-slate-600);
+}
+
+.analytics-tab-btn.active .analytics-tab-badge {
+  background-color: var(--color-brand-100);
+  color: var(--color-brand-700);
+}
+
+/* Metric summary cards grid */
+.analytics-metrics-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: var(--space-4);
+}
+
+.analytics-metric-card {
+  background: var(--color-surface);
+  border: 1px solid var(--color-slate-200);
+  border-radius: var(--radius-lg);
+  padding: var(--space-5);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  box-shadow: var(--shadow-sm);
+  transition: transform var(--transition-fast), box-shadow var(--transition-fast);
+}
+
+.analytics-metric-card:hover {
+  box-shadow: var(--shadow-md);
+}
+
+.analytics-metric-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.analytics-metric-label {
+  font-size: var(--font-xs);
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--color-slate-500);
+}
+
+.analytics-metric-icon-wrap {
+  width: 32px;
+  height: 32px;
+  border-radius: var(--radius-md);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background-color: var(--color-brand-50);
+  color: var(--color-brand-600);
+}
+
+.analytics-metric-val {
+  font-size: 1.875rem;
+  font-weight: 700;
+  color: var(--color-slate-900);
+  letter-spacing: -0.02em;
+}
+
+.analytics-metric-sub {
+  font-size: var(--font-xs);
+  color: var(--color-slate-500);
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.analytics-metric-sub.positive {
+  color: #16a34a;
+}
+
+.analytics-metric-sub.neutral {
+  color: var(--color-slate-500);
+}
+
+/* Funnel Visualisation */
+.funnel-container {
+  background: var(--color-surface);
+  border: 1px solid var(--color-slate-200);
+  border-radius: var(--radius-lg);
+  padding: var(--space-6);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+  box-shadow: var(--shadow-sm);
+}
+
+.funnel-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border-bottom: 1px solid var(--color-slate-100);
+  padding-bottom: var(--space-4);
+}
+
+.funnel-header-info h3 {
+  font-size: var(--font-lg);
+  font-weight: 700;
+  color: var(--color-slate-900);
+  margin: 0;
+}
+
+.funnel-header-info p {
+  font-size: var(--font-xs);
+  color: var(--color-slate-500);
+  margin: 0;
+}
+
+.funnel-stages-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.funnel-stage-row {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.funnel-stage-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: var(--font-sm);
+}
+
+.funnel-stage-name {
+  font-weight: 600;
+  color: var(--color-slate-800);
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.funnel-stage-count {
+  font-weight: 700;
+  color: var(--color-slate-900);
+}
+
+.funnel-stage-bar-bg {
+  height: 28px;
+  background-color: var(--color-slate-100);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.funnel-stage-bar-fill {
+  height: 100%;
+  border-radius: var(--radius-md);
+  transition: width 0.6s cubic-bezier(0.16, 1, 0.3, 1);
+  display: flex;
+  align-items: center;
+  padding-left: var(--space-3);
+  color: #ffffff;
+  font-size: var(--font-xs);
+  font-weight: 600;
+}
+
+.funnel-stage-dropoff {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-4);
+  font-size: var(--font-xs);
+  color: var(--color-slate-500);
+  padding: 0 var(--space-2);
+}
+
+.funnel-dropoff-badge {
+  color: #dc2626;
+  background-color: #fef2f2;
+  padding: 0.125rem 0.375rem;
+  border-radius: var(--radius-sm);
+  font-weight: 600;
+}
+
+/* Evaluation & Criteria distribution section */
+.eval-distribution-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-6);
+}
+
+@media (max-width: 900px) {
+  .eval-distribution-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.eval-card {
+  background: var(--color-surface);
+  border: 1px solid var(--color-slate-200);
+  border-radius: var(--radius-lg);
+  padding: var(--space-5);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  box-shadow: var(--shadow-sm);
+}
+
+.eval-card-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.eval-card-header h4 {
+  font-size: var(--font-base);
+  font-weight: 700;
+  color: var(--color-slate-900);
+  margin: 0;
+}
+
+.distribution-bars {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.dist-bar-item {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.dist-bar-label-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: var(--font-xs);
+}
+
+.dist-bar-name {
+  font-weight: 600;
+  color: var(--color-slate-700);
+}
+
+.dist-bar-pct {
+  font-weight: 700;
+  color: var(--color-slate-900);
+}
+
+.dist-bar-track {
+  height: 8px;
+  background-color: var(--color-slate-100);
+  border-radius: 9999px;
+  overflow: hidden;
+}
+
+.dist-bar-fill {
+  height: 100%;
+  border-radius: 9999px;
+}
+
+/* Criteria Difficulty list */
+.difficulty-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.difficulty-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: var(--space-3);
+  border-radius: var(--radius-md);
+  border: 1px solid var(--color-slate-100);
+  background-color: var(--color-slate-50);
+}
+
+.difficulty-info {
+  display: flex;
+  flex-direction: column;
+  gap: 0.125rem;
+}
+
+.difficulty-title {
+  font-size: var(--font-sm);
+  font-weight: 600;
+  color: var(--color-slate-800);
+}
+
+.difficulty-category {
+  font-size: 0.75rem;
+  color: var(--color-slate-500);
+}
+
+.difficulty-score-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.25rem 0.5rem;
+  border-radius: var(--radius-md);
+  font-size: var(--font-xs);
+  font-weight: 700;
+}
+
+/* Interview & Calibration Section */
+.calibration-overview-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: var(--space-4);
+}
+
+@media (max-width: 900px) {
+  .calibration-overview-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.calibration-card {
+  background: var(--color-surface);
+  border: 1px solid var(--color-slate-200);
+  border-radius: var(--radius-lg);
+  padding: var(--space-4);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+/* Position performance table */
+.analytics-table-container {
+  background: var(--color-surface);
+  border: 1px solid var(--color-slate-200);
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+  box-shadow: var(--shadow-sm);
+}
+
+.analytics-table-header {
+  padding: var(--space-4) var(--space-5);
+  border-bottom: 1px solid var(--color-slate-200);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.analytics-table-header h3 {
+  font-size: var(--font-base);
+  font-weight: 700;
+  color: var(--color-slate-900);
+  margin: 0;
+}
+
+.analytics-table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+}
+
+.analytics-table th {
+  background-color: var(--color-slate-50);
+  padding: var(--space-3) var(--space-4);
+  font-size: var(--font-xs);
+  font-weight: 600;
+  color: var(--color-slate-600);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  border-bottom: 1px solid var(--color-slate-200);
+}
+
+.analytics-table td {
+  padding: var(--space-3) var(--space-4);
+  font-size: var(--font-sm);
+  color: var(--color-slate-700);
+  border-bottom: 1px solid var(--color-slate-100);
+}
+
+.analytics-table tr:hover td {
+  background-color: var(--color-slate-50);
+}

@@ -1,0 +1,209 @@
+import type { AuthContext } from '../../src/modules/auth/auth.types.js';
+import { AppError } from '../../src/utils/AppError.js';
+import type { OrganizationRepository } from '../../src/modules/organizations/organization.repository.js';
+import type {
+  Organization,
+  OrganizationMember,
+  OrganizationRole,
+} from '../../src/modules/organizations/organization.types.js';
+import type { ProfileRepository } from '../../src/modules/profiles/profile.repository.js';
+import type { Profile } from '../../src/modules/profiles/profile.types.js';
+import type { TokenVerifier } from '../../src/modules/auth/tokenVerifier.js';
+import { TokenVerificationError } from '../../src/modules/auth/tokenVerifier.js';
+
+/**
+ * MOCKED collaborators. They emulate the visibility rules the DATABASE enforces so the HTTP layer
+ * can be tested in isolation. They prove API behaviour only, NOT RLS: RLS is tested separately
+ * against real SQL in rls.integration.test.ts.
+ */
+
+/** Tokens of the form `token-for:<userId>` verify as that user; everything else is rejected. */
+export function fakeVerifier(): TokenVerifier {
+  return {
+    verify(accessToken) {
+      const userId = accessToken.startsWith('token-for-')
+        ? accessToken.slice('token-for-'.length)
+        : undefined;
+      if (userId === undefined) {
+        return Promise.reject(new TokenVerificationError('invalid'));
+      }
+      return Promise.resolve({
+        userId,
+        email: `${userId.slice(0, 4)}@example.test`,
+        sessionId: undefined,
+        expiresAt: Math.floor(Date.now() / 1000) + 3600,
+      });
+    },
+  };
+}
+
+export const tokenFor = (userId: string): string => `token-for-${userId}`;
+
+interface OrgRecord extends Organization {
+  readonly members: {
+    id: string;
+    userId: string;
+    role: OrganizationRole;
+    status: 'active' | 'suspended';
+  }[];
+}
+
+let counter = 0;
+const uuid = (): string => `00000000-0000-4000-8000-${String(++counter).padStart(12, '0')}`;
+
+export interface FakeOrganizations extends OrganizationRepository {
+  readonly records: OrgRecord[];
+  /** Calls received, with the verified user id each acted as. */
+  readonly calls: { method: string; userId: string }[];
+  failNextCreate?: AppError;
+}
+
+export function fakeOrganizationRepository(): FakeOrganizations {
+  const records: OrgRecord[] = [];
+  const calls: { method: string; userId: string }[] = [];
+  const visibleTo = (userId: string) =>
+    records.filter((r) => r.members.some((m) => m.userId === userId && m.status === 'active'));
+  const strip = (record: OrgRecord): Organization => ({
+    id: record.id,
+    name: record.name,
+    slug: record.slug,
+    createdAt: record.createdAt,
+    updatedAt: record.updatedAt,
+  });
+
+  const repo: FakeOrganizations = {
+    records,
+    calls,
+    listVisible(auth) {
+      calls.push({ method: 'listVisible', userId: auth.userId });
+      return Promise.resolve(visibleTo(auth.userId).map(strip));
+    },
+    listOwnRoles(auth) {
+      calls.push({ method: 'listOwnRoles', userId: auth.userId });
+      const map = new Map<string, OrganizationRole>();
+      for (const record of visibleTo(auth.userId)) {
+        const mine = record.members.find((m) => m.userId === auth.userId);
+        if (mine) map.set(record.id, mine.role);
+      }
+      return Promise.resolve(map);
+    },
+    findVisible(auth, organizationId) {
+      calls.push({ method: 'findVisible', userId: auth.userId });
+      const found = visibleTo(auth.userId).find((r) => r.id === organizationId);
+      return Promise.resolve(found ? strip(found) : null);
+    },
+    findOwnRole(auth, organizationId) {
+      calls.push({ method: 'findOwnRole', userId: auth.userId });
+      const mine = visibleTo(auth.userId)
+        .find((r) => r.id === organizationId)
+        ?.members.find((m) => m.userId === auth.userId);
+      return Promise.resolve(mine?.role ?? null);
+    },
+    create(auth, input) {
+      calls.push({ method: 'create', userId: auth.userId });
+      if (repo.failNextCreate) {
+        const error = repo.failNextCreate;
+        delete repo.failNextCreate;
+        return Promise.reject(error);
+      }
+      if (records.some((r) => r.slug === input.slug)) {
+        return Promise.reject(
+          new AppError({ status: 409, code: 'CONFLICT', message: 'The resource already exists.' }),
+        );
+      }
+      const now = new Date().toISOString();
+      const record: OrgRecord = {
+        id: uuid(),
+        name: input.name,
+        slug: input.slug,
+        createdAt: now,
+        updatedAt: now,
+        // The fake, like the database function, derives the owner from the verified caller.
+        members: [{ id: uuid(), userId: auth.userId, role: 'owner', status: 'active' }],
+      };
+      records.push(record);
+      return Promise.resolve(strip(record));
+    },
+    listMembers(auth, organizationId) {
+      calls.push({ method: 'listMembers', userId: auth.userId });
+      const record = visibleTo(auth.userId).find((r) => r.id === organizationId);
+      if (!record) return Promise.resolve([]);
+      const myRole = record.members.find((m) => m.userId === auth.userId)?.role;
+      const manager = myRole === 'owner' || myRole === 'admin';
+      const visible = manager
+        ? record.members
+        : record.members.filter((m) => m.userId === auth.userId);
+      return Promise.resolve(
+        visible.map<OrganizationMember>((m) => ({
+          id: m.id,
+          userId: m.userId,
+          role: m.role,
+          status: m.status,
+          createdAt: record.createdAt,
+        })),
+      );
+    },
+  };
+  return repo;
+}
+
+export function seedOrganization(
+  repo: FakeOrganizations,
+  slug: string,
+  members: readonly { userId: string; role: OrganizationRole; status?: 'active' | 'suspended' }[],
+): string {
+  const now = new Date().toISOString();
+  const id = uuid();
+  repo.records.push({
+    id,
+    name: slug.toUpperCase(),
+    slug,
+    createdAt: now,
+    updatedAt: now,
+    members: members.map((m) => ({
+      id: uuid(),
+      userId: m.userId,
+      role: m.role,
+      status: m.status ?? 'active',
+    })),
+  });
+  return id;
+}
+
+export interface FakeProfiles extends ProfileRepository {
+  readonly rows: Map<string, { fullName: string | null; avatarUrl: string | null }>;
+  readonly calls: { method: string; userId: string }[];
+}
+
+export function fakeProfileRepository(seed: readonly string[] = []): FakeProfiles {
+  const rows = new Map<string, { fullName: string | null; avatarUrl: string | null }>();
+  for (const id of seed) rows.set(id, { fullName: null, avatarUrl: null });
+  const calls: { method: string; userId: string }[] = [];
+  const toProfile = (auth: AuthContext): Profile | null => {
+    const row = rows.get(auth.userId);
+    return row
+      ? { id: auth.userId, email: auth.email, ...row, createdAt: 't', updatedAt: 't' }
+      : null;
+  };
+  return {
+    rows,
+    calls,
+    find(auth) {
+      calls.push({ method: 'find', userId: auth.userId });
+      return Promise.resolve(toProfile(auth));
+    },
+    ensure(auth) {
+      calls.push({ method: 'ensure', userId: auth.userId });
+      if (!rows.has(auth.userId)) rows.set(auth.userId, { fullName: null, avatarUrl: null });
+      return Promise.resolve();
+    },
+    update(auth, patch) {
+      calls.push({ method: 'update', userId: auth.userId });
+      const row = rows.get(auth.userId);
+      if (!row) return Promise.resolve(null);
+      if (patch.fullName !== undefined) row.fullName = patch.fullName;
+      if (patch.avatarUrl !== undefined) row.avatarUrl = patch.avatarUrl;
+      return Promise.resolve(toProfile(auth));
+    },
+  };
+}
