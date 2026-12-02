@@ -7,7 +7,7 @@ import {
   Sparkles,
   ChevronRight
 } from 'lucide-react';
-import { currentUser } from '../../services/mockData';
+import { useCurrentIdentity } from '../../profile/useCurrentIdentity';
 import { Avatar } from '../common/Avatar';
 
 interface HeaderProps {
@@ -20,6 +20,7 @@ export const Header: React.FC<HeaderProps> = ({
   onOpenCopilot
 }) => {
   const location = useLocation();
+  const identity = useCurrentIdentity();
 
   const getBreadcrumbs = () => {
     const path = location.pathname;
@@ -147,7 +148,7 @@ export const Header: React.FC<HeaderProps> = ({
 
         {/* User Profile Avatar */}
         <div style={{ marginLeft: '4px' }}>
-          <Avatar src={currentUser.avatar} name={currentUser.name} size="md" />
+          <Avatar key={identity.avatarUrl ?? 'none'} src={identity.avatarUrl ?? undefined} name={identity.displayName} size="md" />
         </div>
       </div>
     </header>

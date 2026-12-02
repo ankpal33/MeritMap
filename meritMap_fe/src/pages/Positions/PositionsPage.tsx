@@ -1,71 +1,109 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   Plus,
   Search,
-  Filter,
   Briefcase,
   MapPin,
-  Users,
-  Eye,
-  Edit3,
-  Copy,
-  PauseCircle,
-  PlayCircle,
-  XCircle,
   Clock,
-  Calendar,
   LayoutGrid,
   List,
-  Sparkles,
+  CheckCircle2,
+  AlertTriangle,
   RotateCcw,
-  CheckCircle2
+  Archive,
+  PlayCircle,
+  PauseCircle,
+  XCircle,
+  Copy,
+  Edit3,
+  Eye,
+  ShieldAlert,
 } from 'lucide-react';
-import { Position, PositionStatus } from '../../types';
-import { positionsService } from '../../services/positionsService';
+import { usePositionsList } from './usePositionsList';
+import { SUGGESTED_DEPARTMENTS, type Position, type PositionStatus } from '../../services/api/positionsApi';
 import { Button } from '../../components/common/Button';
 import { Badge } from '../../components/common/Badge';
-import { Avatar } from '../../components/common/Avatar';
 import { ConfirmationModal } from '../../components/common/ConfirmationModal';
 
 export const PositionsPage: React.FC = () => {
   const navigate = useNavigate();
-  const [positions, setPositions] = useState<Position[]>([]);
+  const {
+    positions,
+    loading,
+    error,
+    role,
+    hasAccess,
+    isReadOnly,
+    canViewDrafts,
+    canMutate,
+    reload,
+    pausePosition,
+    reopenPosition,
+    closePosition,
+    archivePosition,
+    restorePosition,
+    duplicatePosition,
+  } = usePositionsList();
+
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedDept, setSelectedDept] = useState('All');
   const [selectedStatus, setSelectedStatus] = useState<string>('All');
   const [viewMode, setViewMode] = useState<'grid' | 'table'>('grid');
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
-  // Modal states
+  // Modal states for destructive / state-changing confirmations
   const [actionModal, setActionModal] = useState<{
     isOpen: boolean;
-    type: 'close' | 'pause' | 'reopen' | 'reset' | null;
+    type: 'close' | 'archive' | 'restore' | null;
     position?: Position;
   }>({
     isOpen: false,
-    type: null
+    type: null,
   });
-
-  const loadPositions = () => {
-    const list = positionsService.getPositions();
-    setPositions(list);
-  };
-
-  useEffect(() => {
-    loadPositions();
-  }, []);
 
   const showToast = (msg: string) => {
     setToastMessage(msg);
-    setTimeout(() => setToastMessage(null), 3000);
+    setTimeout(() => setToastMessage(null), 3500);
   };
 
-  // Departments list extracted from positions
-  const departments = ['All', ...Array.from(new Set(positions.map((p) => p.department)))];
+  // If role is interviewer, show access denied banner
+  if (!hasAccess && role === 'interviewer') {
+    return (
+      <div className="page-container">
+        <div className="placeholder-card" style={{ padding: '3rem 1.5rem', textAlign: 'center' }}>
+          <div className="placeholder-icon" style={{ background: '#fef2f2', color: '#ef4444', margin: '0 auto 1rem' }}>
+            <ShieldAlert size={32} />
+          </div>
+          <h2 style={{ fontSize: '1.25rem', fontWeight: 600, color: '#1e293b', marginBottom: '0.5rem' }}>
+            Access Restricted
+          </h2>
+          <p style={{ color: '#64748b', maxWidth: '420px', margin: '0 auto' }}>
+            The Interviewer role does not have access to view or manage job positions. Please contact your organization administrator if you need expanded permissions.
+          </p>
+        </div>
+      </div>
+    );
+  }
 
-  // Filter positions
-  const filteredPositions = positions.filter((p) => {
+  // Filter positions (for viewers, also guarantee drafts are excluded)
+  const visiblePositions = canViewDrafts
+    ? positions
+    : positions.filter((p) => p.status !== 'draft');
+
+  // Build department options from positions + suggestions
+  const departments = [
+    'All',
+    ...Array.from(
+      new Set([
+        ...positions.map((p) => p.department),
+        ...SUGGESTED_DEPARTMENTS,
+      ]),
+    ).filter(Boolean).sort(),
+  ];
+
+  // Filter based on search, department, and status
+  const filteredPositions = visiblePositions.filter((p) => {
     const matchesSearch =
       p.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
       p.department.toLowerCase().includes(searchQuery.toLowerCase()) ||
@@ -82,57 +120,64 @@ export const PositionsPage: React.FC = () => {
 
   const getStatusBadge = (status: PositionStatus) => {
     switch (status) {
-      case 'Open':
-      case 'Active':
+      case 'open':
         return <Badge variant="success" dot>Open</Badge>;
-      case 'Draft':
+      case 'draft':
         return <Badge variant="neutral" dot>Draft</Badge>;
-      case 'Paused':
-      case 'On Hold':
+      case 'paused':
         return <Badge variant="warning" dot>Paused</Badge>;
-      case 'Closed':
+      case 'closed':
         return <Badge variant="danger" dot>Closed</Badge>;
+      case 'archived':
+        return <Badge variant="neutral" dot>Archived</Badge>;
       default:
         return <Badge variant="info" dot>{status}</Badge>;
     }
   };
 
-  const handleDuplicate = (position: Position) => {
-    const duplicated = positionsService.duplicatePosition(position.id);
-    if (duplicated) {
-      loadPositions();
-      showToast(`Duplicated "${position.title}" as draft.`);
+  const handleDuplicate = async (position: Position) => {
+    const result = await duplicatePosition(position);
+    if (result.ok && result.newPosition) {
+      showToast(`Duplicated "${position.title}" as new Draft.`);
+    } else {
+      showToast(result.error ?? 'Failed to duplicate position.');
     }
   };
 
-  const handleTogglePause = (position: Position) => {
-    const newStatus: PositionStatus = position.status === 'Paused' ? 'Open' : 'Paused';
-    positionsService.updatePositionStatus(position.id, newStatus);
-    loadPositions();
-    showToast(
-      newStatus === 'Paused'
-        ? `Paused position "${position.title}".`
-        : `Reopened position "${position.title}".`
-    );
+  const handleTogglePause = async (position: Position) => {
+    if (position.status === 'paused') {
+      const result = await reopenPosition(position);
+      if (result.ok) showToast(`Reopened position "${position.title}".`);
+      else showToast(result.error ?? 'Failed to reopen position.');
+    } else if (position.status === 'open') {
+      const result = await pausePosition(position);
+      if (result.ok) showToast(`Paused position "${position.title}".`);
+      else showToast(result.error ?? 'Failed to pause position.');
+    }
   };
 
-  const handleConfirmAction = () => {
-    if (!actionModal.position && actionModal.type !== 'reset') return;
+  const handleConfirmAction = async () => {
+    if (!actionModal.position) return;
+    const pos = actionModal.position;
 
-    if (actionModal.type === 'close' && actionModal.position) {
-      positionsService.updatePositionStatus(actionModal.position.id, 'Closed');
-      loadPositions();
-      showToast(`Position "${actionModal.position.title}" marked as Closed.`);
-    } else if (actionModal.type === 'reset') {
-      const resetList = positionsService.resetToDefaults();
-      setPositions(resetList);
-      showToast('Reset positions to default benchmark catalog.');
+    if (actionModal.type === 'close') {
+      const result = await closePosition(pos);
+      if (result.ok) showToast(`Position "${pos.title}" closed.`);
+      else showToast(result.error ?? 'Failed to close position.');
+    } else if (actionModal.type === 'archive') {
+      const result = await archivePosition(pos);
+      if (result.ok) showToast(`Position "${pos.title}" archived.`);
+      else showToast(result.error ?? 'Failed to archive position.');
+    } else if (actionModal.type === 'restore') {
+      const result = await restorePosition(pos);
+      if (result.ok) showToast(`Position "${pos.title}" restored as Draft.`);
+      else showToast(result.error ?? 'Failed to restore position.');
     }
 
     setActionModal({ isOpen: false, type: null });
   };
 
-  const formatDate = (isoString?: string) => {
+  const formatDate = (isoString?: string | null) => {
     if (!isoString) return 'Recent';
     try {
       const date = new Date(isoString);
@@ -141,6 +186,10 @@ export const PositionsPage: React.FC = () => {
       return isoString;
     }
   };
+
+  const statusTabs = canViewDrafts
+    ? ['All', 'Open', 'Draft', 'Paused', 'Closed', 'Archived']
+    : ['All', 'Open', 'Paused', 'Closed', 'Archived'];
 
   return (
     <div className="page-container">
@@ -157,42 +206,74 @@ export const PositionsPage: React.FC = () => {
         <div>
           <h1 className="page-title">Positions</h1>
           <p className="page-subtitle">
-            Manage open roles and define what great candidates look like.
+            Manage open roles, define structured criteria, and configure evaluation rubrics.
           </p>
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
-          <Button
-            variant="secondary"
-            icon={<RotateCcw size={14} />}
-            onClick={() => setActionModal({ isOpen: true, type: 'reset' })}
-            title="Reset positions to default templates"
-          >
-            Reset Catalog
-          </Button>
-
-          <Button
-            variant="primary"
-            icon={<Plus size={16} />}
-            onClick={() => navigate('/positions/new')}
-          >
-            Create Position
-          </Button>
-        </div>
+        {canMutate && (
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+            <Button
+              variant="primary"
+              icon={<Plus size={16} />}
+              onClick={() => navigate('/positions/new')}
+            >
+              Create Position
+            </Button>
+          </div>
+        )}
       </div>
 
+      {/* Error Banner with Retry */}
+      {error && (
+        <div
+          style={{
+            background: '#fef2f2',
+            border: '1px solid #fecaca',
+            color: '#991b1b',
+            borderRadius: '8px',
+            padding: '0.875rem 1.25rem',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            marginBottom: '1rem',
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.625rem' }}>
+            <AlertTriangle size={18} />
+            <span style={{ fontSize: '14px', fontWeight: 500 }}>{error}</span>
+          </div>
+          <Button variant="secondary" size="sm" onClick={reload} icon={<RotateCcw size={14} />}>
+            Retry
+          </Button>
+        </div>
+      )}
+
       {/* Filters and Controls Card */}
-      <div className="card" style={{ padding: '1rem 1.25rem' }}>
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '1rem', flexWrap: 'wrap' }}>
+      <div className="card" style={{ padding: '1rem 1.25rem', marginBottom: '1.25rem' }}>
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: '1rem',
+            flexWrap: 'wrap',
+          }}
+        >
           {/* Search Input */}
-          <div style={{ position: 'relative', minWidth: '280px', flex: 1 }}>
+          <div style={{ position: 'relative', minWidth: '260px', flex: 1 }}>
             <Search
               size={15}
-              style={{ position: 'absolute', left: '10px', top: '50%', transform: 'translateY(-50%)', color: '#94a3b8' }}
+              style={{
+                position: 'absolute',
+                left: '10px',
+                top: '50%',
+                transform: 'translateY(-50%)',
+                color: '#94a3b8',
+              }}
             />
             <input
               type="text"
-              placeholder="Search by job title, department, or location..."
+              placeholder="Search by title, department, or location..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               className="header-search-input"
@@ -218,14 +299,23 @@ export const PositionsPage: React.FC = () => {
           </div>
 
           {/* Status Filter Tabs */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.375rem', background: '#f1f5f9', padding: '3px', borderRadius: '8px' }}>
-            {['All', 'Open', 'Draft', 'Paused', 'Closed'].map((status) => (
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: '0.375rem',
+              background: '#f1f5f9',
+              padding: '3px',
+              borderRadius: '8px',
+            }}
+          >
+            {statusTabs.map((status) => (
               <button
                 key={status}
                 type="button"
                 onClick={() => setSelectedStatus(status)}
                 className={`btn btn-sm ${
-                  selectedStatus === status ? 'btn-primary' : 'btn-subtle'
+                  selectedStatus.toLowerCase() === status.toLowerCase() ? 'btn-primary' : 'btn-subtle'
                 }`}
                 style={{ padding: '0.25rem 0.625rem', fontSize: '12px' }}
               >
@@ -235,7 +325,16 @@ export const PositionsPage: React.FC = () => {
           </div>
 
           {/* View Mode Toggle */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: '2px', border: '1px solid #e2e8f0', borderRadius: '6px', padding: '2px' }}>
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: '2px',
+              border: '1px solid #e2e8f0',
+              borderRadius: '6px',
+              padding: '2px',
+            }}
+          >
             <button
               type="button"
               className={`criteria-btn-action ${viewMode === 'grid' ? 'active' : ''}`}
@@ -258,43 +357,45 @@ export const PositionsPage: React.FC = () => {
         </div>
       </div>
 
-      {/* Positions Display */}
-      {filteredPositions.length === 0 ? (
-        <div className="placeholder-card">
-          <div className="placeholder-icon">
-            <Briefcase size={26} />
+      {/* Loading State */}
+      {loading ? (
+        <div className="placeholder-card" style={{ padding: '3rem', textAlign: 'center' }}>
+          <p style={{ color: '#64748b' }}>Loading positions...</p>
+        </div>
+      ) : filteredPositions.length === 0 ? (
+        <div className="placeholder-card" style={{ padding: '3.5rem 1.5rem', textAlign: 'center' }}>
+          <div className="placeholder-icon" style={{ margin: '0 auto 1rem' }}>
+            <Briefcase size={28} />
           </div>
-          <h3 style={{ fontSize: '1.15rem', fontWeight: 600, color: '#0f172a' }}>
-            No matching positions found
+          <h3 style={{ fontSize: '1.125rem', fontWeight: 600, color: '#1e293b', marginBottom: '0.375rem' }}>
+            {searchQuery || selectedDept !== 'All' || selectedStatus !== 'All'
+              ? 'No matching positions found'
+              : 'No positions created yet'}
           </h3>
-          <p style={{ fontSize: '0.875rem', color: '#64748b', maxWidth: '420px' }}>
-            Try adjusting your search query, department, or status filters, or create a new job position.
+          <p style={{ color: '#64748b', maxWidth: '380px', margin: '0 auto 1.25rem' }}>
+            {searchQuery || selectedDept !== 'All' || selectedStatus !== 'All'
+              ? 'Try adjusting your search criteria or resetting the filters.'
+              : 'Create your first job position to define requirements and evaluation rubrics.'}
           </p>
-          <div style={{ display: 'flex', gap: '0.75rem', marginTop: '0.5rem' }}>
-            <Button
-              variant="secondary"
-              size="sm"
-              onClick={() => {
-                setSearchQuery('');
-                setSelectedDept('All');
-                setSelectedStatus('All');
-              }}
-            >
-              Clear Filters
-            </Button>
+          {canMutate && !searchQuery && selectedDept === 'All' && selectedStatus === 'All' && (
             <Button
               variant="primary"
-              size="sm"
               icon={<Plus size={15} />}
               onClick={() => navigate('/positions/new')}
             >
               Create Position
             </Button>
-          </div>
+          )}
         </div>
       ) : viewMode === 'grid' ? (
-        /* Grid / Card View */
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(360px, 1fr))', gap: '1.25rem' }}>
+        /* Grid Cards View */
+        <div
+          style={{
+            display: 'grid',
+            gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))',
+            gap: '1.25rem',
+          }}
+        >
           {filteredPositions.map((pos) => (
             <div
               key={pos.id}
@@ -303,150 +404,175 @@ export const PositionsPage: React.FC = () => {
                 display: 'flex',
                 flexDirection: 'column',
                 justifyContent: 'space-between',
-                transition: 'transform 0.2s ease, box-shadow 0.2s ease'
+                padding: '1.25rem',
+                transition: 'box-shadow 0.2s',
+                cursor: 'pointer',
               }}
+              onClick={() => navigate(`/positions/${pos.id}`)}
             >
-              {/* Card Body */}
-              <div className="card-body" style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-                <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: '0.75rem' }}>
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: '0.375rem' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                      {getStatusBadge(pos.status)}
-                      <span style={{ fontSize: '11px', color: '#94a3b8', fontWeight: 500 }}>
-                        {pos.employmentType || pos.type}
-                      </span>
-                    </div>
+              <div>
+                <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: '0.75rem', marginBottom: '0.75rem' }}>
+                  <div>
+                    <span
+                      style={{
+                        fontSize: '11px',
+                        fontWeight: 600,
+                        textTransform: 'uppercase',
+                        color: '#6366f1',
+                        letterSpacing: '0.05em',
+                      }}
+                    >
+                      {pos.department}
+                    </span>
                     <h3
                       style={{
-                        fontSize: '1.1rem',
+                        fontSize: '1.125rem',
                         fontWeight: 600,
                         color: '#0f172a',
-                        cursor: 'pointer',
-                        lineHeight: 1.3
+                        marginTop: '2px',
+                        marginBottom: '4px',
                       }}
-                      onClick={() => navigate(`/positions/${pos.id}`)}
                     >
                       {pos.title}
                     </h3>
                   </div>
+                  {getStatusBadge(pos.status)}
                 </div>
 
-                {/* Details Line */}
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.375rem', fontSize: '13px', color: '#64748b' }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                    <Briefcase size={14} color="#94a3b8" />
-                    <span>{pos.department}</span>
-                    <span>•</span>
-                    <span>{pos.minExperience}-{pos.maxExperience} yrs exp</span>
-                  </div>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.375rem', marginBottom: '1rem', fontSize: '13px', color: '#64748b' }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
                     <MapPin size={14} color="#94a3b8" />
-                    <span>{pos.location} ({pos.workplaceType || 'Hybrid'})</span>
+                    <span>{pos.location} ({pos.workplaceType})</span>
                   </div>
-                </div>
-
-                {/* Skills tags preview */}
-                {pos.requiredSkills && pos.requiredSkills.length > 0 && (
-                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.375rem' }}>
-                    {pos.requiredSkills.slice(0, 3).map((skill, i) => (
-                      <span key={i} className="skill-chip" style={{ fontSize: '11px', padding: '2px 6px' }}>
-                        {skill}
-                      </span>
-                    ))}
-                    {pos.requiredSkills.length > 3 && (
-                      <span style={{ fontSize: '11px', color: '#94a3b8', alignSelf: 'center' }}>
-                        +{pos.requiredSkills.length - 3} more
-                      </span>
-                    )}
-                  </div>
-                )}
-
-                {/* Rubric evaluation criteria count */}
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', paddingTop: '0.75rem', borderTop: '1px solid #f1f5f9' }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                    <Avatar src={pos.hiringManager?.avatar} name={pos.hiringManager?.name || 'HM'} size="sm" />
-                    <span style={{ fontSize: '12px', color: '#475569' }}>
-                      {pos.hiringManager?.name || 'Lead Manager'}
+                    <Clock size={14} color="#94a3b8" />
+                    <span>
+                      {pos.minYearsExperience}–{pos.maxYearsExperience} yrs exp • {pos.employmentType}
                     </span>
                   </div>
-
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.375rem', fontSize: '12px', color: '#6366f1', fontWeight: 600 }}>
-                    <Sparkles size={13} />
-                    <span>{pos.evaluationCriteria?.length || 0} Criteria Defined</span>
-                  </div>
+                  {pos.hiringManagerName && (
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                      <span style={{ fontSize: '12px', color: '#94a3b8' }}>HM:</span>
+                      <span style={{ fontSize: '13px', color: '#475569', fontWeight: 500 }}>
+                        {pos.hiringManagerName}
+                      </span>
+                    </div>
+                  )}
                 </div>
+
+                {pos.summary && (
+                  <p
+                    style={{
+                      fontSize: '13px',
+                      color: '#475569',
+                      lineHeight: '1.5',
+                      marginBottom: '1rem',
+                      display: '-webkit-box',
+                      WebkitLineClamp: 2,
+                      WebkitBoxOrient: 'vertical',
+                      overflow: 'hidden',
+                    }}
+                  >
+                    {pos.summary}
+                  </p>
+                )}
               </div>
 
               {/* Card Footer Actions */}
               <div
-                className="card-footer"
                 style={{
-                  padding: '0.75rem 1.25rem',
-                  background: '#fafbfc',
+                  borderTop: '1px solid #f1f5f9',
+                  paddingTop: '0.75rem',
+                  marginTop: '0.5rem',
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'space-between',
-                  borderTop: '1px solid #e2e8f0'
                 }}
+                onClick={(e) => e.stopPropagation()}
               >
-                <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontSize: '12px', color: '#64748b' }}>
-                  <Users size={14} color="#6366f1" />
-                  <span style={{ fontWeight: 600, color: '#0f172a' }}>{pos.candidatesCount}</span> candidates
-                </div>
+                <span style={{ fontSize: '11px', color: '#94a3b8' }}>
+                  Updated {formatDate(pos.updatedAt)}
+                </span>
 
-                <div style={{ display: 'flex', alignItems: 'center', gap: '0.25rem' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.375rem' }}>
+                  {canMutate && (
+                    <>
+                      <button
+                        type="button"
+                        className="criteria-btn-action"
+                        onClick={() => navigate(`/positions/${pos.id}/edit`)}
+                        title="Edit position"
+                      >
+                        <Edit3 size={14} />
+                      </button>
+
+                      <button
+                        type="button"
+                        className="criteria-btn-action"
+                        onClick={() => handleDuplicate(pos)}
+                        title="Duplicate as new Draft"
+                      >
+                        <Copy size={14} />
+                      </button>
+
+                      {(pos.status === 'open' || pos.status === 'paused') && (
+                        <button
+                          type="button"
+                          className="criteria-btn-action"
+                          onClick={() => handleTogglePause(pos)}
+                          title={pos.status === 'paused' ? 'Reopen position' : 'Pause position'}
+                        >
+                          {pos.status === 'paused' ? (
+                            <PlayCircle size={14} color="#10b981" />
+                          ) : (
+                            <PauseCircle size={14} color="#f59e0b" />
+                          )}
+                        </button>
+                      )}
+
+                      {(pos.status === 'open' || pos.status === 'paused') && (
+                        <button
+                          type="button"
+                          className="criteria-btn-action"
+                          onClick={() => setActionModal({ isOpen: true, type: 'close', position: pos })}
+                          title="Close position"
+                        >
+                          <XCircle size={14} color="#ef4444" />
+                        </button>
+                      )}
+
+                      {(pos.status === 'draft' || pos.status === 'closed') && (
+                        <button
+                          type="button"
+                          className="criteria-btn-action"
+                          onClick={() => setActionModal({ isOpen: true, type: 'archive', position: pos })}
+                          title="Archive position"
+                        >
+                          <Archive size={14} color="#64748b" />
+                        </button>
+                      )}
+
+                      {pos.status === 'archived' && (
+                        <button
+                          type="button"
+                          className="criteria-btn-action"
+                          onClick={() => setActionModal({ isOpen: true, type: 'restore', position: pos })}
+                          title="Restore to Draft"
+                        >
+                          <RotateCcw size={14} color="#6366f1" />
+                        </button>
+                      )}
+                    </>
+                  )}
+
                   <button
                     type="button"
                     className="criteria-btn-action"
                     onClick={() => navigate(`/positions/${pos.id}`)}
                     title="View details"
                   >
-                    <Eye size={15} />
+                    <Eye size={14} />
                   </button>
-
-                  <button
-                    type="button"
-                    className="criteria-btn-action"
-                    onClick={() => navigate(`/positions/${pos.id}/edit`)}
-                    title="Edit position"
-                  >
-                    <Edit3 size={15} />
-                  </button>
-
-                  <button
-                    type="button"
-                    className="criteria-btn-action"
-                    onClick={() => handleDuplicate(pos)}
-                    title="Duplicate as draft"
-                  >
-                    <Copy size={14} />
-                  </button>
-
-                  {pos.status !== 'Closed' && (
-                    <button
-                      type="button"
-                      className="criteria-btn-action"
-                      onClick={() => handleTogglePause(pos)}
-                      title={pos.status === 'Paused' ? 'Reopen position' : 'Pause position'}
-                    >
-                      {pos.status === 'Paused' ? (
-                        <PlayCircle size={15} color="#10b981" />
-                      ) : (
-                        <PauseCircle size={15} color="#f59e0b" />
-                      )}
-                    </button>
-                  )}
-
-                  {pos.status !== 'Closed' && (
-                    <button
-                      type="button"
-                      className="criteria-btn-action delete"
-                      onClick={() => setActionModal({ isOpen: true, type: 'close', position: pos })}
-                      title="Close position"
-                    >
-                      <XCircle size={15} />
-                    </button>
-                  )}
                 </div>
               </div>
             </div>
@@ -454,123 +580,135 @@ export const PositionsPage: React.FC = () => {
         </div>
       ) : (
         /* Table View */
-        <div className="card">
-          <div className="table-container">
-            <table className="table">
-              <thead>
-                <tr>
-                  <th>Job Title & Location</th>
-                  <th>Department</th>
-                  <th>Type & Exp</th>
-                  <th>Candidates</th>
-                  <th>Status</th>
-                  <th>Created / Updated</th>
-                  <th style={{ textAlign: 'right' }}>Actions</th>
+        <div className="card" style={{ overflowX: 'auto', padding: 0 }}>
+          <table className="table" style={{ width: '100%', borderCollapse: 'collapse' }}>
+            <thead>
+              <tr style={{ background: '#f8fafc', borderBottom: '1px solid #e2e8f0', textAlign: 'left', fontSize: '12px', color: '#64748b' }}>
+                <th style={{ padding: '0.75rem 1rem' }}>Position Title</th>
+                <th style={{ padding: '0.75rem 1rem' }}>Department</th>
+                <th style={{ padding: '0.75rem 1rem' }}>Location</th>
+                <th style={{ padding: '0.75rem 1rem' }}>Experience</th>
+                <th style={{ padding: '0.75rem 1rem' }}>Status</th>
+                <th style={{ padding: '0.75rem 1rem' }}>Updated</th>
+                <th style={{ padding: '0.75rem 1rem', textAlign: 'right' }}>Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              {filteredPositions.map((pos) => (
+                <tr
+                  key={pos.id}
+                  style={{ borderBottom: '1px solid #f1f5f9', cursor: 'pointer' }}
+                  onClick={() => navigate(`/positions/${pos.id}`)}
+                >
+                  <td style={{ padding: '0.875rem 1rem' }}>
+                    <div style={{ fontWeight: 600, color: '#0f172a' }}>{pos.title}</div>
+                    {pos.hiringManagerName && (
+                      <div style={{ fontSize: '12px', color: '#64748b' }}>HM: {pos.hiringManagerName}</div>
+                    )}
+                  </td>
+                  <td style={{ padding: '0.875rem 1rem', fontSize: '13px', color: '#475569' }}>
+                    {pos.department}
+                  </td>
+                  <td style={{ padding: '0.875rem 1rem', fontSize: '13px', color: '#475569' }}>
+                    {pos.location} ({pos.workplaceType})
+                  </td>
+                  <td style={{ padding: '0.875rem 1rem', fontSize: '13px', color: '#475569' }}>
+                    {pos.minYearsExperience}–{pos.maxYearsExperience} yrs
+                  </td>
+                  <td style={{ padding: '0.875rem 1rem' }}>{getStatusBadge(pos.status)}</td>
+                  <td style={{ padding: '0.875rem 1rem', fontSize: '12px', color: '#94a3b8' }}>
+                    {formatDate(pos.updatedAt)}
+                  </td>
+                  <td
+                    style={{ padding: '0.875rem 1rem', textAlign: 'right' }}
+                    onClick={(e) => e.stopPropagation()}
+                  >
+                    <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.375rem' }}>
+                      {canMutate && (
+                        <>
+                          <button
+                            type="button"
+                            className="criteria-btn-action"
+                            onClick={() => navigate(`/positions/${pos.id}/edit`)}
+                            title="Edit"
+                          >
+                            <Edit3 size={14} />
+                          </button>
+                          <button
+                            type="button"
+                            className="criteria-btn-action"
+                            onClick={() => handleDuplicate(pos)}
+                            title="Duplicate"
+                          >
+                            <Copy size={14} />
+                          </button>
+                          {(pos.status === 'draft' || pos.status === 'closed') && (
+                            <button
+                              type="button"
+                              className="criteria-btn-action"
+                              onClick={() => setActionModal({ isOpen: true, type: 'archive', position: pos })}
+                              title="Archive"
+                            >
+                              <Archive size={14} />
+                            </button>
+                          )}
+                          {pos.status === 'archived' && (
+                            <button
+                              type="button"
+                              className="criteria-btn-action"
+                              onClick={() => setActionModal({ isOpen: true, type: 'restore', position: pos })}
+                              title="Restore"
+                            >
+                              <RotateCcw size={14} />
+                            </button>
+                          )}
+                        </>
+                      )}
+                      <button
+                        type="button"
+                        className="criteria-btn-action"
+                        onClick={() => navigate(`/positions/${pos.id}`)}
+                        title="View"
+                      >
+                        <Eye size={14} />
+                      </button>
+                    </div>
+                  </td>
                 </tr>
-              </thead>
-              <tbody>
-                {filteredPositions.map((pos) => (
-                  <tr key={pos.id}>
-                    <td>
-                      <div className="position-title-cell">
-                        <span
-                          className="position-name"
-                          style={{ cursor: 'pointer' }}
-                          onClick={() => navigate(`/positions/${pos.id}`)}
-                        >
-                          {pos.title}
-                        </span>
-                        <div className="position-meta-line">
-                          <span>{pos.location}</span>
-                          <span>•</span>
-                          <span>{pos.workplaceType || 'Hybrid'}</span>
-                        </div>
-                      </div>
-                    </td>
-                    <td>
-                      <span style={{ fontWeight: 500, color: '#334155' }}>{pos.department}</span>
-                    </td>
-                    <td>
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: '2px', fontSize: '12px' }}>
-                        <span style={{ fontWeight: 600, color: '#0f172a' }}>{pos.employmentType || pos.type}</span>
-                        <span style={{ color: '#64748b' }}>{pos.minExperience}-{pos.maxExperience} yrs</span>
-                      </div>
-                    </td>
-                    <td>
-                      <div className="candidate-count-pill">
-                        <Users size={14} color="#6366f1" />
-                        <span>{pos.candidatesCount}</span>
-                      </div>
-                    </td>
-                    <td>{getStatusBadge(pos.status)}</td>
-                    <td>
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: '2px', fontSize: '11px', color: '#64748b' }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
-                          <Calendar size={11} />
-                          <span>{formatDate(pos.createdAt)}</span>
-                        </div>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
-                          <Clock size={11} />
-                          <span>{pos.lastUpdated || formatDate(pos.updatedAt)}</span>
-                        </div>
-                      </div>
-                    </td>
-                    <td style={{ textAlign: 'right' }}>
-                      <div style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
-                        <Button
-                          variant="secondary"
-                          size="sm"
-                          icon={<Eye size={13} />}
-                          onClick={() => navigate(`/positions/${pos.id}`)}
-                        >
-                          View
-                        </Button>
-                        <Button
-                          variant="subtle"
-                          size="sm"
-                          icon={<Edit3 size={13} />}
-                          onClick={() => navigate(`/positions/${pos.id}/edit`)}
-                          title="Edit"
-                        />
-                        <Button
-                          variant="subtle"
-                          size="sm"
-                          icon={<Copy size={13} />}
-                          onClick={() => handleDuplicate(pos)}
-                          title="Duplicate"
-                        />
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+              ))}
+            </tbody>
+          </table>
         </div>
       )}
 
-      {/* Confirmation Modals */}
+      {/* Confirmation Modal */}
       <ConfirmationModal
-        isOpen={actionModal.isOpen && actionModal.type === 'close'}
-        title="Close Position?"
-        description={`Are you sure you want to close "${actionModal.position?.title}"? Closed positions will no longer accept new candidate applications.`}
-        confirmLabel="Close Position"
-        variant="danger"
-        onConfirm={handleConfirmAction}
-        onCancel={() => setActionModal({ isOpen: false, type: null })}
-      />
-
-      <ConfirmationModal
-        isOpen={actionModal.isOpen && actionModal.type === 'reset'}
-        title="Reset Position Catalog?"
-        description="This will restore all default enterprise job templates and clear custom edits from localStorage."
-        confirmLabel="Reset Catalog"
-        variant="warning"
+        isOpen={actionModal.isOpen}
+        title={
+          actionModal.type === 'close'
+            ? 'Close Job Position'
+            : actionModal.type === 'archive'
+            ? 'Archive Job Position'
+            : 'Restore Job Position'
+        }
+        description={
+          actionModal.type === 'close'
+            ? `Are you sure you want to close "${actionModal.position?.title}"? Closed positions stop receiving candidates.`
+            : actionModal.type === 'archive'
+            ? `Are you sure you want to archive "${actionModal.position?.title}"? Archived positions are preserved for record keeping.`
+            : `Are you sure you want to restore "${actionModal.position?.title}"? It will be restored as a Draft position.`
+        }
+        confirmLabel={
+          actionModal.type === 'close'
+            ? 'Close Position'
+            : actionModal.type === 'archive'
+            ? 'Archive'
+            : 'Restore to Draft'
+        }
+        variant={actionModal.type === 'close' || actionModal.type === 'archive' ? 'danger' : 'primary'}
         onConfirm={handleConfirmAction}
         onCancel={() => setActionModal({ isOpen: false, type: null })}
       />
     </div>
   );
 };
-
-export default PositionsPage;

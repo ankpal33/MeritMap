@@ -1,6 +1,7 @@
 import { CandidateInvitation, InvitationStatus } from '../../types';
 import { candidatesService } from '../candidatesService';
 import { positionsService } from '../positionsService';
+import { registerHiringStateResetter } from '../hiringStateRegistry';
 
 const INVITATIONS_STORAGE_KEY = 'meritmap_invitations_v5';
 
@@ -57,9 +58,18 @@ const SEED_INVITATIONS: CandidateInvitation[] = [
 
 class CandidateInvitationService {
   private invitations: Map<string, CandidateInvitation> = new Map();
+  /** Phase 0: once memory is cleared, persistence is suspended so stored data is never overwritten. */
+  private memoryCleared = false;
 
   constructor() {
     this.loadFromStorage();
+    registerHiringStateResetter(() => this.clearInMemoryState());
+  }
+
+  /** Drops in-memory state only. Never touches localStorage (legacy data is preserved). */
+  public clearInMemoryState(): void {
+    this.invitations.clear();
+    this.memoryCleared = true;
   }
 
   private loadFromStorage(): void {
@@ -79,6 +89,7 @@ class CandidateInvitationService {
   }
 
   private saveToStorage(): void {
+    if (this.memoryCleared) return;
     try {
       const array = Array.from(this.invitations.values());
       localStorage.setItem(INVITATIONS_STORAGE_KEY, JSON.stringify(array));

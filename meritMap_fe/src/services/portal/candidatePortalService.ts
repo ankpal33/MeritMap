@@ -15,6 +15,7 @@ import { cvParserService } from '../cvParserService';
 import { candidateInvitationService } from './candidateInvitationService';
 import { positionsService } from '../positionsService';
 import { candidatesService } from '../candidatesService';
+import { registerHiringStateResetter } from '../hiringStateRegistry';
 
 const SUBMISSIONS_STORAGE_KEY = 'meritmap_portal_submissions_v5';
 
@@ -133,9 +134,18 @@ const SEED_SUBMISSIONS: CandidateProfileSubmission[] = [
 
 class CandidatePortalService {
   private submissions: Map<string, CandidateProfileSubmission> = new Map();
+  /** Phase 0: once memory is cleared, persistence is suspended so stored data is never overwritten. */
+  private memoryCleared = false;
 
   constructor() {
     this.loadFromStorage();
+    registerHiringStateResetter(() => this.clearInMemoryState());
+  }
+
+  /** Drops in-memory state only. Never touches localStorage (legacy data is preserved). */
+  public clearInMemoryState(): void {
+    this.submissions.clear();
+    this.memoryCleared = true;
   }
 
   private loadFromStorage(): void {
@@ -155,6 +165,7 @@ class CandidatePortalService {
   }
 
   private saveToStorage(): void {
+    if (this.memoryCleared) return;
     try {
       const array = Array.from(this.submissions.values());
       localStorage.setItem(SUBMISSIONS_STORAGE_KEY, JSON.stringify(array));

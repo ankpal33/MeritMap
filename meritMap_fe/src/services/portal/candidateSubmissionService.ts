@@ -6,14 +6,24 @@ import {
 } from '../../types';
 import { candidatePortalService } from './candidatePortalService';
 import { candidatesService } from '../candidatesService';
+import { registerHiringStateResetter } from '../hiringStateRegistry';
 
 const REVIEWS_STORAGE_KEY = 'meritmap_submission_reviews_v5';
 
 class CandidateSubmissionService {
   private reviews: Map<string, CandidateSubmissionReview> = new Map();
+  /** Phase 0: once memory is cleared, persistence is suspended so stored data is never overwritten. */
+  private memoryCleared = false;
 
   constructor() {
     this.loadFromStorage();
+    registerHiringStateResetter(() => this.clearInMemoryState());
+  }
+
+  /** Drops in-memory state only. Never touches localStorage (legacy data is preserved). */
+  public clearInMemoryState(): void {
+    this.reviews.clear();
+    this.memoryCleared = true;
   }
 
   private loadFromStorage(): void {
@@ -29,6 +39,7 @@ class CandidateSubmissionService {
   }
 
   private saveToStorage(): void {
+    if (this.memoryCleared) return;
     try {
       const array = Array.from(this.reviews.values());
       localStorage.setItem(REVIEWS_STORAGE_KEY, JSON.stringify(array));

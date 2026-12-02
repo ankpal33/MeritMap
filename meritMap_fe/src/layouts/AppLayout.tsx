@@ -1,8 +1,7 @@
 import React, { useState, useEffect } from 'react';
-import { Outlet, useLocation } from 'react-router-dom';
+import { Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { Sidebar } from '../components/navigation/Sidebar';
 import { Header } from '../components/navigation/Header';
-import { CopilotDrawer } from '../components/dashboard/CopilotDrawer';
 
 export const AppLayout: React.FC = () => {
   const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(() => {
@@ -10,8 +9,10 @@ export const AppLayout: React.FC = () => {
     return saved ? JSON.parse(saved) : false;
   });
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const [copilotOpen, setCopilotOpen] = useState(false);
   const location = useLocation();
+  const navigate = useNavigate();
+  // Phase 0: the Copilot drawer is disabled; its entry points open the (unavailable) Copilot page.
+  const openCopilot = () => navigate('/copilot');
 
   // Close mobile sidebar on route navigation
   useEffect(() => {
@@ -26,18 +27,6 @@ export const AppLayout: React.FC = () => {
     });
   };
 
-  // Keyboard shortcut for Copilot (Cmd+K or Cmd+J)
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key === 'j') {
-        e.preventDefault();
-        setCopilotOpen((prev) => !prev);
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, []);
-
   return (
     <div className="app-layout">
       {/* Navigation Sidebar */}
@@ -46,7 +35,7 @@ export const AppLayout: React.FC = () => {
         onToggleCollapse={handleToggleCollapse}
         mobileOpen={mobileMenuOpen}
         onCloseMobile={() => setMobileMenuOpen(false)}
-        onOpenCopilot={() => setCopilotOpen(true)}
+        onOpenCopilot={openCopilot}
       />
 
       {/* Main App Container */}
@@ -55,19 +44,13 @@ export const AppLayout: React.FC = () => {
       >
         <Header
           onToggleMobileMenu={() => setMobileMenuOpen(!mobileMenuOpen)}
-          onOpenCopilot={() => setCopilotOpen(true)}
+          onOpenCopilot={openCopilot}
         />
 
         <main className="app-content-container">
-          <Outlet context={{ onOpenCopilot: () => setCopilotOpen(true) }} />
+          <Outlet context={{ onOpenCopilot: openCopilot }} />
         </main>
       </div>
-
-      {/* Contextual AI Copilot Drawer */}
-      <CopilotDrawer
-        isOpen={copilotOpen}
-        onClose={() => setCopilotOpen(false)}
-      />
     </div>
   );
 };

@@ -1,4 +1,5 @@
 import { Position, EvaluationCriterion, PositionStatus, EmploymentType, WorkplaceType } from '../types';
+import { registerHiringStateResetter } from './hiringStateRegistry';
 
 const STORAGE_KEY = 'meritmap_positions_store_v2';
 
@@ -470,7 +471,23 @@ export const initialSeedPositions: Position[] = [
 ];
 
 class PositionsService {
+  /**
+   * Phase 0: after the hiring state is reset this service is inert. Reads return nothing and
+   * writes are skipped, so legacy localStorage data is neither shown nor overwritten.
+   */
+  private memoryCleared = false;
+
+  constructor() {
+    registerHiringStateResetter(() => this.clearInMemoryState());
+  }
+
+  /** Never touches localStorage (legacy data is preserved). */
+  public clearInMemoryState(): void {
+    this.memoryCleared = true;
+  }
+
   private loadFromStorage(): Position[] {
+    if (this.memoryCleared) return [];
     try {
       const stored = localStorage.getItem(STORAGE_KEY);
       if (!stored) {
@@ -490,6 +507,7 @@ class PositionsService {
   }
 
   private saveToStorage(positions: Position[]): void {
+    if (this.memoryCleared) return;
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(positions));
     } catch (e) {
@@ -612,6 +630,7 @@ class PositionsService {
   }
 
   public resetToDefaults(): Position[] {
+    if (this.memoryCleared) return [];
     this.saveToStorage(initialSeedPositions);
     return initialSeedPositions;
   }

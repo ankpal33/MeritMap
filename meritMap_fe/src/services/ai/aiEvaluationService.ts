@@ -12,6 +12,11 @@ import { AIProviderRegistry } from './aiProvider';
 import { AIMockProvider } from './aiMockProvider';
 import { AIResponseValidator } from './aiResponseValidator';
 import { interviewService } from '../interviews/interviewService';
+import {
+  getHiringStateEpoch,
+  isHiringStateEpochCurrent,
+  registerHiringStateResetter
+} from '../hiringStateRegistry';
 
 const EVALUATIONS_STORAGE_KEY = 'meritmap_candidate_evaluations_v4';
 const HISTORY_STORAGE_KEY = 'meritmap_eval_history_v4';
@@ -24,9 +29,19 @@ AIProviderRegistry.setActiveProvider('demo');
 class AIEvaluationService {
   private evaluations: Map<string, CandidateEvaluation> = new Map();
   private history: Map<string, EvaluationVersionHistory[]> = new Map();
+  /** Phase 0: once memory is cleared, persistence is suspended so stored data is never overwritten. */
+  private memoryCleared = false;
 
   constructor() {
     this.loadFromStorage();
+    registerHiringStateResetter(() => this.clearInMemoryState());
+  }
+
+  /** Drops in-memory state only. Never touches localStorage (legacy data is preserved). */
+  public clearInMemoryState(): void {
+    this.evaluations.clear();
+    this.history.clear();
+    this.memoryCleared = true;
   }
 
   private loadFromStorage(): void {
@@ -52,6 +67,8 @@ class AIEvaluationService {
   }
 
   private saveToStorage(): void {
+    if (this.memoryCleared) return;
+
     try {
       const evalObj: Record<string, CandidateEvaluation> = {};
       this.evaluations.forEach((val, key) => {
@@ -163,9 +180,16 @@ class AIEvaluationService {
   ): Promise<CandidateEvaluation> {
     const provider = AIProviderRegistry.getActiveProvider();
     const existing = this.evaluations.get(candidate.id);
+    const startEpoch = getHiringStateEpoch();
 
     // Generate fresh evaluation
     const rawEval = await provider.generateEvaluation(candidate, position, rawCvText);
+
+    // Phase 0: the user/organization scope changed while the provider was working. The result
+    // belongs to the previous scope, so it is returned to its (now stale) caller but never stored.
+    if (!isHiringStateEpochCurrent(startEpoch)) {
+      return AIResponseValidator.validateEvaluation(rawEval);
+    }
 
     // Increment version if regenerating
     const newVersion = existing ? existing.evaluationVersion + 1 : 1;

@@ -8,14 +8,24 @@ import {
 } from '../../types';
 import { SEED_SCORECARDS } from './interviewSeedService';
 import { candidatesService } from '../candidatesService';
+import { registerHiringStateResetter } from '../hiringStateRegistry';
 
 const SCORECARDS_STORAGE_KEY = 'meritmap_interview_scorecards_v6';
 
 class InterviewScorecardService {
   private scorecards: Map<string, InterviewerScorecard> = new Map();
+  /** Phase 0: once memory is cleared, persistence is suspended so stored data is never overwritten. */
+  private memoryCleared = false;
 
   constructor() {
     this.loadFromStorage();
+    registerHiringStateResetter(() => this.clearInMemoryState());
+  }
+
+  /** Drops in-memory state only. Never touches localStorage (legacy data is preserved). */
+  public clearInMemoryState(): void {
+    this.scorecards.clear();
+    this.memoryCleared = true;
   }
 
   private loadFromStorage(): void {
@@ -35,6 +45,7 @@ class InterviewScorecardService {
   }
 
   private saveToStorage(): void {
+    if (this.memoryCleared) return;
     try {
       const array = Array.from(this.scorecards.values());
       localStorage.setItem(SCORECARDS_STORAGE_KEY, JSON.stringify(array));
@@ -240,6 +251,7 @@ class InterviewScorecardService {
    * Resets all scorecards to initial seed data.
    */
   public resetToSeed(): void {
+    if (this.memoryCleared) return;
     this.scorecards.clear();
     SEED_SCORECARDS.forEach((sc) => this.scorecards.set(sc.id, sc));
     this.saveToStorage();

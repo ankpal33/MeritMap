@@ -2,6 +2,7 @@ import { Writable } from 'node:stream';
 import type { Express, Router } from 'express';
 import type { TokenVerifier } from '../src/modules/auth/tokenVerifier.js';
 import type { OrganizationRepository } from '../src/modules/organizations/organization.repository.js';
+import type { PositionRepository } from '../src/modules/positions/position.repository.js';
 import type { ProfileRepository } from '../src/modules/profiles/profile.repository.js';
 import { createApp } from '../src/app.js';
 import { loadEnv, type AppConfig } from '../src/config/env.js';
@@ -54,6 +55,7 @@ export function buildTestApp(
     tokenVerifier?: TokenVerifier;
     profileRepository?: ProfileRepository;
     organizationRepository?: OrganizationRepository;
+    positionRepository?: PositionRepository;
   } = {},
 ): TestApp {
   const config = testConfig(options.env);
@@ -74,6 +76,9 @@ export function buildTestApp(
     ...(options.organizationRepository === undefined
       ? {}
       : { organizationRepository: options.organizationRepository }),
+    ...(options.positionRepository === undefined
+      ? {}
+      : { positionRepository: options.positionRepository }),
   });
   return { app, config, logs };
 }

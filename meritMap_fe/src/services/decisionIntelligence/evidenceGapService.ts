@@ -5,15 +5,26 @@ import { aiEvaluationService } from '../ai/aiEvaluationService';
 import { candidatePortalService } from '../portal/candidatePortalService';
 import { interviewService } from '../interviews/interviewService';
 import { interviewScorecardService } from '../interviews/interviewScorecardService';
+import { registerHiringStateResetter } from '../hiringStateRegistry';
 
 const EVIDENCE_GAP_STATUS_KEY = 'meritmap_evidence_gaps_status_v7';
 
 class EvidenceGapService {
   private resolvedGapIds: Set<string> = new Set();
   private gapStatusOverrides: Map<string, EvidenceGapItem['status']> = new Map();
+  /** Phase 0: once memory is cleared, persistence is suspended so stored data is never overwritten. */
+  private memoryCleared = false;
 
   constructor() {
     this.loadFromStorage();
+    registerHiringStateResetter(() => this.clearInMemoryState());
+  }
+
+  /** Drops in-memory state only. Never touches localStorage (legacy data is preserved). */
+  public clearInMemoryState(): void {
+    this.resolvedGapIds.clear();
+    this.gapStatusOverrides.clear();
+    this.memoryCleared = true;
   }
 
   private loadFromStorage(): void {
@@ -34,6 +45,7 @@ class EvidenceGapService {
   }
 
   private saveToStorage(): void {
+    if (this.memoryCleared) return;
     try {
       const obj: Record<string, string> = {};
       this.gapStatusOverrides.forEach((v, k) => {

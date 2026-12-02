@@ -10,6 +10,7 @@ import { positionsService } from '../positionsService';
 import { aiEvaluationService } from '../ai/aiEvaluationService';
 import { interviewService } from '../interviews/interviewService';
 import { evidenceGapService } from './evidenceGapService';
+import { registerHiringStateResetter } from '../hiringStateRegistry';
 
 const DECISIONS_STORAGE_KEY = 'meritmap_recruiter_decisions_v7';
 
@@ -41,9 +42,18 @@ const SEED_DECISIONS: RecruiterDecisionRecord[] = [
 
 class RecruiterDecisionService {
   private decisions: Map<string, RecruiterDecisionRecord> = new Map();
+  /** Phase 0: once memory is cleared, persistence is suspended so stored data is never overwritten. */
+  private memoryCleared = false;
 
   constructor() {
     this.loadFromStorage();
+    registerHiringStateResetter(() => this.clearInMemoryState());
+  }
+
+  /** Drops in-memory state only. Never touches localStorage (legacy data is preserved). */
+  public clearInMemoryState(): void {
+    this.decisions.clear();
+    this.memoryCleared = true;
   }
 
   private loadFromStorage(): void {
@@ -63,6 +73,7 @@ class RecruiterDecisionService {
   }
 
   private saveToStorage(): void {
+    if (this.memoryCleared) return;
     try {
       const array = Array.from(this.decisions.values());
       localStorage.setItem(DECISIONS_STORAGE_KEY, JSON.stringify(array));

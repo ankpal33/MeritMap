@@ -10,7 +10,6 @@ import {
   Filter,
   CheckCircle2,
   AlertCircle,
-  RotateCcw,
   Sliders,
   Users
 } from 'lucide-react';
@@ -53,14 +52,6 @@ export const InterviewsPage: React.FC = () => {
   const showToast = (msg: string) => {
     setToastMsg(msg);
     setTimeout(() => setToastMsg(null), 3000);
-  };
-
-  const handleResetSeed = () => {
-    if (window.confirm('Reset interview schedule and scorecards to initial demo data?')) {
-      interviewService.resetToSeed();
-      loadData();
-      showToast('Interview data reset to demo seeds.');
-    }
   };
 
   const handleCancelInterview = (interview: Interview) => {
@@ -137,15 +128,6 @@ export const InterviewsPage: React.FC = () => {
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
-          <Button
-            variant="secondary"
-            size="md"
-            icon={<RotateCcw size={14} />}
-            onClick={handleResetSeed}
-          >
-            Reset Demo Data
-          </Button>
-
           <Button
             variant="primary"
             size="md"

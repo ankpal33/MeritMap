@@ -9,6 +9,7 @@ import {
 import { positionsService } from './positionsService';
 import { documentStorageService } from './documentStorageService';
 import { candidateEvidenceService } from './candidateEvidenceService';
+import { registerHiringStateResetter } from './hiringStateRegistry';
 
 const CANDIDATES_STORAGE_KEY = 'meritmap_candidates_store_v3';
 const ACTIVITIES_STORAGE_KEY = 'meritmap_activities_store_v3';
@@ -434,7 +435,23 @@ export const initialSeedCandidates: Candidate[] = [
 ];
 
 class CandidatesService {
+  /**
+   * Phase 0: after the hiring state is reset this service is inert. Reads return nothing and
+   * writes are skipped, so legacy localStorage data is neither shown nor overwritten.
+   */
+  private memoryCleared = false;
+
+  constructor() {
+    registerHiringStateResetter(() => this.clearInMemoryState());
+  }
+
+  /** Never touches localStorage (legacy data is preserved). */
+  public clearInMemoryState(): void {
+    this.memoryCleared = true;
+  }
+
   private loadCandidates(): Candidate[] {
+    if (this.memoryCleared) return [];
     try {
       const stored = localStorage.getItem(CANDIDATES_STORAGE_KEY);
       if (!stored) {
@@ -456,6 +473,7 @@ class CandidatesService {
   }
 
   private saveCandidates(candidates: Candidate[]): void {
+    if (this.memoryCleared) return;
     try {
       localStorage.setItem(CANDIDATES_STORAGE_KEY, JSON.stringify(candidates));
       this.syncPositionCounts(candidates);
@@ -670,6 +688,7 @@ class CandidatesService {
 
   // Evidence Mapping Persistence
   public getCandidateEvidences(candidateId: string): CandidateEvidence[] {
+    if (this.memoryCleared) return [];
     try {
       const stored = localStorage.getItem(EVIDENCES_STORAGE_KEY);
       if (!stored) {
@@ -705,6 +724,7 @@ class CandidatesService {
   }
 
   public saveCandidateEvidences(candidateId: string, evidences: CandidateEvidence[]): void {
+    if (this.memoryCleared) return;
     try {
       const stored = localStorage.getItem(EVIDENCES_STORAGE_KEY);
       const parsed: Record<string, CandidateEvidence[]> = stored ? JSON.parse(stored) : {};
@@ -737,6 +757,7 @@ class CandidatesService {
 
   // Activity Timeline Persistence
   public getCandidateActivities(candidateId: string): CandidateActivity[] {
+    if (this.memoryCleared) return [];
     try {
       const stored = localStorage.getItem(ACTIVITIES_STORAGE_KEY);
       const all: Record<string, CandidateActivity[]> = stored ? JSON.parse(stored) : {};
@@ -770,6 +791,8 @@ class CandidatesService {
       createdAt: now
     };
 
+    if (this.memoryCleared) return newAct;
+
     try {
       const stored = localStorage.getItem(ACTIVITIES_STORAGE_KEY);
       const all: Record<string, CandidateActivity[]> = stored ? JSON.parse(stored) : {};
@@ -784,6 +807,7 @@ class CandidatesService {
   }
 
   public resetToDefaults(): Candidate[] {
+    if (this.memoryCleared) return [];
     this.saveCandidates(initialSeedCandidates);
     return initialSeedCandidates;
   }

@@ -1,0 +1,249 @@
+/* ==========================================================================
+   AUTHENTICATION (login, signup, route-guard placeholder, sign-out control)
+   ========================================================================== */
+
+.auth-page {
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1.5rem;
+  background: var(--color-bg-app);
+}
+
+.auth-card {
+  width: 100%;
+  max-width: 420px;
+  background: var(--color-bg-card);
+  border: 1px solid var(--color-border-default);
+  border-radius: var(--radius-xl);
+  box-shadow: var(--shadow-lg);
+  padding: 2rem;
+}
+
+.auth-brand {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+  margin-bottom: 1.5rem;
+}
+
+.auth-brand-mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--radius-md);
+  background: var(--color-primary);
+  color: #ffffff;
+}
+
+.auth-brand-name {
+  font-size: var(--font-size-xl);
+  font-weight: var(--font-weight-bold);
+  color: var(--color-text-primary);
+}
+
+.auth-title {
+  font-size: var(--font-size-2xl);
+  font-weight: var(--font-weight-bold);
+  color: var(--color-text-primary);
+  margin: 0 0 0.25rem;
+}
+
+.auth-subtitle {
+  font-size: var(--font-size-base);
+  color: var(--color-text-secondary);
+  margin: 0 0 1.5rem;
+}
+
+.auth-form {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.auth-submit {
+  width: 100%;
+  margin-top: 0.25rem;
+}
+
+.auth-submit:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.auth-notice {
+  font-size: var(--font-size-sm);
+  line-height: 1.5;
+  padding: 0.75rem 0.875rem;
+  border-radius: var(--radius-md);
+  border: 1px solid transparent;
+  margin-bottom: 0.25rem;
+}
+
+.auth-form .auth-notice {
+  margin-bottom: 0;
+}
+
+.auth-notice-error {
+  background: var(--color-danger-bg);
+  border-color: var(--color-danger-border);
+  color: var(--color-danger-text);
+}
+
+.auth-notice-success {
+  background: var(--color-success-bg);
+  border-color: var(--color-success-border);
+  color: var(--color-success-text);
+}
+
+.auth-notice-warning {
+  background: var(--color-warning-bg);
+  border-color: var(--color-warning-border);
+  color: var(--color-warning-text);
+}
+
+.auth-footer {
+  margin-top: 1.5rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--color-border-default);
+  font-size: var(--font-size-sm);
+  color: var(--color-text-secondary);
+  text-align: center;
+}
+
+.auth-footer a {
+  color: var(--color-primary);
+  font-weight: var(--font-weight-medium);
+}
+
+.auth-footer a:hover {
+  color: var(--color-primary-hover);
+  text-decoration: underline;
+}
+
+.auth-loading {
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--color-bg-app);
+  color: var(--color-text-muted);
+  font-size: var(--font-size-base);
+}
+
+/* Sign-out control in the sidebar footer */
+.sidebar-footer-row {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.sidebar-footer-collapsed {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.sidebar-signout-button {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  background: transparent;
+  border: none;
+  border-radius: var(--radius-md);
+  color: var(--color-navy-text-muted);
+  cursor: pointer;
+  transition: background var(--transition-fast), color var(--transition-fast);
+}
+
+.sidebar-signout-button:hover:not(:disabled) {
+  background: var(--color-navy-850);
+  color: var(--color-navy-text-bright);
+}
+
+.sidebar-signout-button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.sidebar-signout-error {
+  margin-top: 0.5rem;
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--color-danger-border);
+  text-align: center;
+}
+
+.sidebar-profile-error {
+  margin-top: 0.5rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--color-navy-text-muted);
+  text-align: center;
+}
+
+.sidebar-profile-retry {
+  background: transparent;
+  border: 1px solid var(--color-navy-700);
+  border-radius: var(--radius-sm);
+  color: var(--color-navy-text-bright);
+  font-size: 11px;
+  padding: 0.125rem 0.5rem;
+  cursor: pointer;
+}
+
+.sidebar-profile-retry:hover {
+  background: var(--color-navy-850);
+}
+
+/* Workspace switcher states and creation dialog */
+.workspace-dropdown-label {
+  padding: 4px 8px;
+  font-size: 11px;
+  color: #94a3b8;
+  font-weight: 600;
+}
+
+.workspace-state {
+  padding: 0.5rem 0.625rem;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--color-navy-text-muted);
+}
+
+.workspace-state-error {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.workspace-item-create {
+  margin-top: 2px;
+  border-top: 1px solid var(--color-navy-800);
+  border-radius: 0 0 var(--radius-sm) var(--radius-sm);
+}
+
+.workspace-create-body {
+  padding: 0 1.5rem 1.25rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.modal-close-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}

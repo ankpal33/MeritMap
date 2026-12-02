@@ -6,8 +6,6 @@ import {
   Users,
   LayoutGrid,
   List,
-  RotateCcw,
-  CheckCircle2,
   FileText
 } from 'lucide-react';
 import { Candidate, Position, ApplicationStatus } from '../../types';
@@ -17,7 +15,6 @@ import { Button } from '../../components/common/Button';
 import { CandidateFilters } from '../../components/candidates/CandidateFilters';
 import { CandidateTable } from '../../components/candidates/CandidateTable';
 import { CandidateCard } from '../../components/candidates/CandidateCard';
-import { ConfirmationModal } from '../../components/common/ConfirmationModal';
 
 export const CandidatesPage: React.FC = () => {
   const navigate = useNavigate();
@@ -31,9 +28,6 @@ export const CandidatesPage: React.FC = () => {
   const [selectedExpRange, setSelectedExpRange] = useState('All');
   const [viewMode, setViewMode] = useState<'table' | 'grid'>('table');
 
-  const [toastMessage, setToastMessage] = useState<string | null>(null);
-  const [resetModalOpen, setResetModalOpen] = useState(false);
-
   const loadData = () => {
     setCandidates(candidatesService.getCandidates());
     setPositions(positionsService.getPositions());
@@ -43,23 +37,11 @@ export const CandidatesPage: React.FC = () => {
     loadData();
   }, []);
 
-  const showToast = (msg: string) => {
-    setToastMessage(msg);
-    setTimeout(() => setToastMessage(null), 3000);
-  };
-
   const handleResetFilters = () => {
     setSearchQuery('');
     setSelectedPositionId('All');
     setSelectedStatus('All');
     setSelectedExpRange('All');
-  };
-
-  const handleResetDefaults = () => {
-    const list = candidatesService.resetToDefaults();
-    setCandidates(list);
-    setResetModalOpen(false);
-    showToast('Reset candidates database to baseline dossiers.');
   };
 
   // Filter candidates
@@ -101,14 +83,6 @@ export const CandidatesPage: React.FC = () => {
 
   return (
     <div className="page-container">
-      {/* Toast Notification */}
-      {toastMessage && (
-        <div className="page-toast-notification">
-          <CheckCircle2 size={16} color="#10b981" />
-          <span>{toastMessage}</span>
-        </div>
-      )}
-
       {/* Page Header */}
       <div className="page-header-banner">
         <div>
@@ -119,15 +93,6 @@ export const CandidatesPage: React.FC = () => {
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
-          <Button
-            variant="secondary"
-            icon={<RotateCcw size={14} />}
-            onClick={() => setResetModalOpen(true)}
-            title="Reset candidate database to sample dossiers"
-          >
-            Reset Database
-          </Button>
-
           <Button
             variant="secondary"
             icon={<Users size={15} />}
@@ -233,17 +198,6 @@ export const CandidatesPage: React.FC = () => {
           ))}
         </div>
       )}
-
-      {/* Reset Confirmation Modal */}
-      <ConfirmationModal
-        isOpen={resetModalOpen}
-        title="Reset Candidate Records?"
-        description="This will restore default benchmark candidate portfolios and clear custom uploads."
-        confirmLabel="Reset Database"
-        variant="warning"
-        onConfirm={handleResetDefaults}
-        onCancel={() => setResetModalOpen(false)}
-      />
     </div>
   );
 };

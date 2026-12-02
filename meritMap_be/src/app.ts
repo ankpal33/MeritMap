@@ -24,6 +24,12 @@ import {
   type ProfileRepository,
 } from './modules/profiles/profile.repository.js';
 import { createProfileService } from './modules/profiles/profile.service.js';
+import { createPositionRouter } from './modules/positions/position.routes.js';
+import {
+  createSupabasePositionRepository,
+  type PositionRepository,
+} from './modules/positions/position.repository.js';
+import { createPositionService } from './modules/positions/position.service.js';
 import { createUserClientFactory } from './services/supabase/userClient.js';
 
 export const API_PREFIX = '/api/v1';
@@ -44,6 +50,7 @@ export interface AppDependencies {
   readonly tokenVerifier?: TokenVerifier;
   readonly profileRepository?: ProfileRepository;
   readonly organizationRepository?: OrganizationRepository;
+  readonly positionRepository?: PositionRepository;
 }
 
 /**
@@ -88,17 +95,28 @@ export function createApp(dependencies: AppDependencies): Express {
   const organizationRepository =
     dependencies.organizationRepository ??
     (userClients === undefined ? undefined : createSupabaseOrganizationRepository(userClients));
+  const positionRepository =
+    dependencies.positionRepository ??
+    (userClients === undefined ? undefined : createSupabasePositionRepository(userClients));
 
-  if (
-    verifier !== undefined &&
-    profileRepository !== undefined &&
-    organizationRepository !== undefined
-  ) {
+  if (verifier !== undefined) {
     const authenticate = createAuthenticate(verifier);
-    api.use(createProfileRouter(createProfileService(profileRepository), authenticate));
-    api.use(
-      createOrganizationRouter(createOrganizationService(organizationRepository), authenticate),
-    );
+    if (profileRepository !== undefined) {
+      api.use(createProfileRouter(createProfileService(profileRepository), authenticate));
+    }
+    if (organizationRepository !== undefined) {
+      api.use(
+        createOrganizationRouter(createOrganizationService(organizationRepository), authenticate),
+      );
+    }
+    if (positionRepository !== undefined && organizationRepository !== undefined) {
+      api.use(
+        createPositionRouter(
+          createPositionService(positionRepository, organizationRepository),
+          authenticate,
+        ),
+      );
+    }
   } else {
     logger.warn('Supabase is not configured: authenticated routes are disabled');
   }

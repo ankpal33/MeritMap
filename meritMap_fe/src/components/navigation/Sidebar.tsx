@@ -42,15 +42,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
       id: 'positions',
       label: 'Positions',
       path: '/positions',
-      icon: <Briefcase size={19} />,
-      badge: 8
+      icon: <Briefcase size={19} />
     },
     {
       id: 'candidates',
       label: 'Candidates',
       path: '/candidates',
-      icon: <Users size={19} />,
-      badge: 124
+      icon: <Users size={19} />
     },
     {
       id: 'invitations',
@@ -62,8 +60,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       id: 'interviews',
       label: 'Interviews',
       path: '/interviews',
-      icon: <Calendar size={19} />,
-      badge: 16
+      icon: <Calendar size={19} />
     },
     {
       id: 'analytics',
@@ -135,9 +132,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
             {!collapsed && (
               <>
                 <span className="nav-link-text">{item.label}</span>
-                {item.badge !== undefined && (
-                  <span className="nav-link-badge">{item.badge}</span>
-                )}
               </>
             )}
           </NavLink>

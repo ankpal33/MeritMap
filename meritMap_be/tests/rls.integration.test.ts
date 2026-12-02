@@ -60,6 +60,8 @@ describe('schema posture', () => {
     expect(tables.map((t) => t.relname)).toEqual([
       'organization_members',
       'organizations',
+      'position_criteria',
+      'positions',
       'profiles',
     ]);
     for (const table of tables) {
@@ -123,8 +125,12 @@ describe('schema posture', () => {
       'current_org_role',
       'guard_organization_member_change',
       'handle_new_user',
+      'handle_position_insert',
+      'handle_position_system_fields',
       'has_org_role',
       'is_active_member',
+      'replace_position_criteria',
+      'update_position',
     ]);
     for (const fn of functions) {
       expect(fn.config, `${fn.name} search_path`).toContain('search_path=""');
@@ -635,7 +641,7 @@ describe('migration safety', () => {
   it('applies in strict filename order and every file is a forward-only migration', async () => {
     const { migrationFiles, readMigration } = await import('./support/pg.js');
     const files = migrationFiles();
-    expect(files).toHaveLength(5);
+    expect(files).toHaveLength(6);
     expect([...files].sort()).toEqual(files);
     for (const file of files) {
       expect(file).toMatch(/^\d{14}_[a-z0-9_]+\.sql$/);

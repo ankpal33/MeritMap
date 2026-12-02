@@ -1,9 +1,12 @@
 import React, { useState } from 'react';
 import { Settings, Shield, Sliders, Cpu, Bell, Check, Save } from 'lucide-react';
 import { Button } from '../../components/common/Button';
-import { currentWorkspace, currentUser } from '../../services/mockData';
+import { useOrganizations } from '../../organization/useOrganizations';
+import { useCurrentIdentity } from '../../profile/useCurrentIdentity';
 
 export const SettingsPage: React.FC = () => {
+  const { selectedOrganization } = useOrganizations();
+  const identity = useCurrentIdentity();
   const [activeTab, setActiveTab] = useState<'general' | 'evaluation' | 'ai' | 'security'>('general');
   const [savedMessage, setSavedMessage] = useState(false);
 
@@ -98,7 +101,9 @@ export const SettingsPage: React.FC = () => {
                     <label style={{ fontSize: '13px', fontWeight: 600, color: '#334155' }}>Workspace Name</label>
                     <input
                       type="text"
-                      defaultValue={currentWorkspace.name}
+                      readOnly
+                      value={selectedOrganization?.name ?? ''}
+                      placeholder="No workspace selected"
                       className="header-search-input"
                       style={{ width: '100%', height: '38px', paddingLeft: '12px' }}
                     />
@@ -108,7 +113,8 @@ export const SettingsPage: React.FC = () => {
                     <input
                       type="text"
                       disabled
-                      defaultValue={currentWorkspace.tier}
+                      value="Not available"
+                      readOnly
                       className="header-search-input"
                       style={{ width: '100%', height: '38px', paddingLeft: '12px', background: '#f8fafc' }}
                     />
@@ -118,8 +124,9 @@ export const SettingsPage: React.FC = () => {
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '0.375rem' }}>
                   <label style={{ fontSize: '13px', fontWeight: 600, color: '#334155' }}>Primary Talent Acquisition Lead</label>
                   <input
+                    key={identity.email ?? 'no-email'}
                     type="text"
-                    defaultValue={`${currentUser.name} (${currentUser.email})`}
+                    defaultValue={identity.email !== undefined && identity.email !== identity.displayName ? `${identity.displayName} (${identity.email})` : identity.displayName}
                     className="header-search-input"
                     style={{ width: '100%', height: '38px', paddingLeft: '12px' }}
                   />

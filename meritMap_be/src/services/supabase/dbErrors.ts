@@ -21,6 +21,14 @@ export function mapDbError(error: DbError, context: string): AppError {
         message: 'The resource already exists.',
         cause: error,
       });
+    case '40001':
+      return new AppError({
+        status: 409,
+        code: 'CONFLICT',
+        message: 'Resource has been modified by another user. Please refresh and try again.',
+        cause: error,
+      });
+    case '22000':
     case '22023':
     case '23514':
     case '22001':
@@ -28,6 +36,13 @@ export function mapDbError(error: DbError, context: string): AppError {
         status: 400,
         code: 'VALIDATION_ERROR',
         message: 'Request validation failed.',
+        cause: error,
+      });
+    case 'P0002':
+      return new AppError({
+        status: 404,
+        code: 'NOT_FOUND',
+        message: 'The requested resource was not found.',
         cause: error,
       });
     case '28000':

@@ -1,4 +1,5 @@
 import { CopilotConversation, CopilotMessage, CopilotContextType } from '../../types';
+import { registerHiringStateResetter } from '../hiringStateRegistry';
 
 const COPILOT_STORAGE_KEY = 'meritmap_copilot_conversations_v7';
 
@@ -29,9 +30,19 @@ const INITIAL_CONVERSATION: CopilotConversation = {
 class CopilotHistoryService {
   private conversations: Map<string, CopilotConversation> = new Map();
   private activeConversationId: string = 'conv_default_01';
+  /** Phase 0: once memory is cleared, persistence is suspended so stored data is never overwritten. */
+  private memoryCleared = false;
 
   constructor() {
     this.loadFromStorage();
+    registerHiringStateResetter(() => this.clearInMemoryState());
+  }
+
+  /** Drops in-memory state only. Never touches localStorage (legacy data is preserved). */
+  public clearInMemoryState(): void {
+    this.conversations.clear();
+    this.activeConversationId = '';
+    this.memoryCleared = true;
   }
 
   private loadFromStorage(): void {
@@ -55,6 +66,7 @@ class CopilotHistoryService {
   }
 
   private saveToStorage(): void {
+    if (this.memoryCleared) return;
     try {
       const array = Array.from(this.conversations.values());
       localStorage.setItem(COPILOT_STORAGE_KEY, JSON.stringify(array));

@@ -1,6 +1,12 @@
 import type { AuthContext } from '../../src/modules/auth/auth.types.js';
 import { AppError } from '../../src/utils/AppError.js';
 import type { OrganizationRepository } from '../../src/modules/organizations/organization.repository.js';
+import type { PositionRepository } from '../../src/modules/positions/position.repository.js';
+import type {
+  Position,
+  PositionCriteria,
+  PositionWithCriteria,
+} from '../../src/modules/positions/position.types.js';
 import type {
   Organization,
   OrganizationMember,
@@ -206,4 +212,196 @@ export function fakeProfileRepository(seed: readonly string[] = []): FakeProfile
       return Promise.resolve(toProfile(auth));
     },
   };
+}
+
+export interface FakePositions extends PositionRepository {
+  readonly positions: Position[];
+  readonly criteria: PositionCriteria[];
+  readonly calls: { method: string; userId: string }[];
+  failNextUpdate?: AppError;
+  failNextReplaceCriteria?: AppError;
+}
+
+export function fakePositionRepository(): FakePositions {
+  const positions: Position[] = [];
+  const criteria: PositionCriteria[] = [];
+  const calls: { method: string; userId: string }[] = [];
+
+  const repo: FakePositions = {
+    positions,
+    criteria,
+    calls,
+    listByOrganization(auth, organizationId) {
+      calls.push({ method: 'listByOrganization', userId: auth.userId });
+      return Promise.resolve(
+        positions.filter((p) => p.organizationId === organizationId),
+      );
+    },
+    findById(auth, organizationId, positionId) {
+      calls.push({ method: 'findById', userId: auth.userId });
+      const pos = positions.find(
+        (p) => p.id === positionId && p.organizationId === organizationId,
+      );
+      if (!pos) return Promise.resolve(null);
+      const crit = criteria.filter((c) => c.positionId === positionId);
+      return Promise.resolve({ ...pos, criteria: crit });
+    },
+    create(auth, organizationId, input) {
+      calls.push({ method: 'create', userId: auth.userId });
+      const now = new Date().toISOString();
+      const newPos: Position = {
+        id: uuid(),
+        organizationId,
+        title: input.title,
+        department: input.department,
+        employmentType: input.employmentType ?? 'Full-time',
+        workplaceType: input.workplaceType ?? 'Hybrid',
+        location: input.location ?? 'Remote',
+        minYearsExperience: input.minYearsExperience ?? 0,
+        maxYearsExperience: input.maxYearsExperience ?? 60,
+        vacancies: input.vacancies ?? 1,
+        hiringManagerName: input.hiringManagerName ?? null,
+        description: input.description ?? null,
+        summary: input.summary ?? null,
+        responsibilities: input.responsibilities ?? [],
+        qualifications: input.qualifications ?? [],
+        preferredQualifications: input.preferredQualifications ?? [],
+        requiredSkills: input.requiredSkills ?? [],
+        preferredSkills: input.preferredSkills ?? [],
+        status: 'draft',
+        previousStatus: null,
+        version: 1,
+        createdAt: now,
+        updatedAt: now,
+        archivedAt: null,
+        createdBy: auth.userId,
+      };
+      positions.push(newPos);
+      return Promise.resolve(newPos);
+    },
+    update(auth, organizationId, positionId, expectedVersion, patch) {
+      calls.push({ method: 'update', userId: auth.userId });
+      if (repo.failNextUpdate) {
+        const error = repo.failNextUpdate;
+        delete repo.failNextUpdate;
+        return Promise.reject(error);
+      }
+      const pos = positions.find(
+        (p) => p.id === positionId && p.organizationId === organizationId,
+      );
+      if (!pos) {
+        return Promise.reject(
+          new AppError({ status: 404, code: 'NOT_FOUND', message: 'The requested resource was not found.' }),
+        );
+      }
+      if (pos.version !== expectedVersion) {
+        return Promise.reject(
+          new AppError({ status: 409, code: 'CONFLICT', message: 'Resource has been modified by another user.' }),
+        );
+      }
+      if (patch.title !== undefined) pos.title = patch.title;
+      if (patch.department !== undefined) pos.department = patch.department;
+      if (patch.employmentType !== undefined) pos.employmentType = patch.employmentType;
+      if (patch.workplaceType !== undefined) pos.workplaceType = patch.workplaceType;
+      if (patch.location !== undefined) pos.location = patch.location;
+      if (patch.minYearsExperience !== undefined) pos.minYearsExperience = patch.minYearsExperience;
+      if (patch.maxYearsExperience !== undefined) pos.maxYearsExperience = patch.maxYearsExperience;
+      if (patch.vacancies !== undefined) pos.vacancies = patch.vacancies;
+      if (patch.hiringManagerName !== undefined) pos.hiringManagerName = patch.hiringManagerName;
+      if (patch.description !== undefined) pos.description = patch.description;
+      if (patch.summary !== undefined) pos.summary = patch.summary;
+      if (patch.responsibilities !== undefined) pos.responsibilities = patch.responsibilities;
+      if (patch.qualifications !== undefined) pos.qualifications = patch.qualifications;
+      if (patch.preferredQualifications !== undefined) pos.preferredQualifications = patch.preferredQualifications;
+      if (patch.requiredSkills !== undefined) pos.requiredSkills = patch.requiredSkills;
+      if (patch.preferredSkills !== undefined) pos.preferredSkills = patch.preferredSkills;
+      if (patch.status !== undefined) pos.status = patch.status;
+      pos.version += 1;
+      pos.updatedAt = new Date().toISOString();
+      return Promise.resolve(pos);
+    },
+    replaceCriteria(auth, organizationId, positionId, expectedVersion, newCriteria) {
+      calls.push({ method: 'replaceCriteria', userId: auth.userId });
+      if (repo.failNextReplaceCriteria) {
+        const error = repo.failNextReplaceCriteria;
+        delete repo.failNextReplaceCriteria;
+        return Promise.reject(error);
+      }
+      const pos = positions.find(
+        (p) => p.id === positionId && p.organizationId === organizationId,
+      );
+      if (!pos) {
+        return Promise.reject(
+          new AppError({ status: 404, code: 'NOT_FOUND', message: 'The requested resource was not found.' }),
+        );
+      }
+      if (pos.version !== expectedVersion) {
+        return Promise.reject(
+          new AppError({ status: 409, code: 'CONFLICT', message: 'Resource has been modified by another user.' }),
+        );
+      }
+      // Remove old
+      for (let i = criteria.length - 1; i >= 0; i--) {
+        if (criteria[i]?.positionId === positionId) {
+          criteria.splice(i, 1);
+        }
+      }
+      const now = new Date().toISOString();
+      for (const item of newCriteria) {
+        criteria.push({
+          id: uuid(),
+          positionId,
+          organizationId,
+          name: item.name,
+          description: item.description ?? null,
+          weight: item.weight,
+          category: item.category ?? 'technical',
+          evaluationGuide: item.evaluationGuide ?? null,
+          createdAt: now,
+        });
+      }
+      pos.version += 1;
+      pos.updatedAt = now;
+      return Promise.resolve(pos);
+    },
+  };
+  return repo;
+}
+
+export function seedPosition(
+  repo: FakePositions,
+  organizationId: string,
+  overrides: Partial<Position> = {},
+): PositionWithCriteria {
+  const now = new Date().toISOString();
+  const id = overrides.id ?? uuid();
+  const position: Position = {
+    id,
+    organizationId,
+    title: overrides.title ?? 'Senior Engineer',
+    department: overrides.department ?? 'Engineering',
+    employmentType: overrides.employmentType ?? 'Full-time',
+    workplaceType: overrides.workplaceType ?? 'Hybrid',
+    location: overrides.location ?? 'Remote',
+    minYearsExperience: overrides.minYearsExperience ?? 5,
+    maxYearsExperience: overrides.maxYearsExperience ?? 10,
+    vacancies: overrides.vacancies ?? 1,
+    hiringManagerName: overrides.hiringManagerName ?? 'Elena Rostova',
+    description: overrides.description ?? 'Lead infrastructure initiatives',
+    summary: overrides.summary ?? 'Technical lead role',
+    responsibilities: overrides.responsibilities ?? ['Design fault-tolerant systems'],
+    qualifications: overrides.qualifications ?? ['5+ years Go/Rust'],
+    preferredQualifications: overrides.preferredQualifications ?? ['Open source maintainer'],
+    requiredSkills: overrides.requiredSkills ?? ['Go', 'Kubernetes'],
+    preferredSkills: overrides.preferredSkills ?? ['Rust', 'eBPF'],
+    status: overrides.status ?? 'draft',
+    previousStatus: overrides.previousStatus ?? null,
+    version: overrides.version ?? 1,
+    createdAt: overrides.createdAt ?? now,
+    updatedAt: overrides.updatedAt ?? now,
+    archivedAt: overrides.archivedAt ?? null,
+    createdBy: overrides.createdBy ?? '00000000-0000-4000-8000-000000000001',
+  };
+  repo.positions.push(position);
+  return { ...position, criteria: [] };
 }

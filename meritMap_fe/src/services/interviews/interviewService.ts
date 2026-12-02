@@ -11,6 +11,7 @@ import { interviewScorecardService } from './interviewScorecardService';
 import { interviewCalibrationService } from './interviewCalibrationService';
 import { candidatesService } from '../candidatesService';
 import { positionsService } from '../positionsService';
+import { registerHiringStateResetter } from '../hiringStateRegistry';
 
 const INTERVIEWS_STORAGE_KEY = 'meritmap_interviews_v6';
 
@@ -25,9 +26,18 @@ export interface InterviewSummaryMetrics {
 
 class InterviewService {
   private interviews: Map<string, Interview> = new Map();
+  /** Phase 0: once memory is cleared, persistence is suspended so stored data is never overwritten. */
+  private memoryCleared = false;
 
   constructor() {
     this.loadFromStorage();
+    registerHiringStateResetter(() => this.clearInMemoryState());
+  }
+
+  /** Drops in-memory state only. Never touches localStorage (legacy data is preserved). */
+  public clearInMemoryState(): void {
+    this.interviews.clear();
+    this.memoryCleared = true;
   }
 
   private loadFromStorage(): void {
@@ -47,6 +57,7 @@ class InterviewService {
   }
 
   private saveToStorage(): void {
+    if (this.memoryCleared) return;
     try {
       const array = Array.from(this.interviews.values());
       localStorage.setItem(INTERVIEWS_STORAGE_KEY, JSON.stringify(array));
@@ -302,6 +313,7 @@ class InterviewService {
    * Resets all interview and scorecard data to initial seeds.
    */
   public resetToSeed(): void {
+    if (this.memoryCleared) return;
     this.interviews.clear();
     SEED_INTERVIEWS.forEach((inv) => this.interviews.set(inv.id, inv));
     this.saveToStorage();

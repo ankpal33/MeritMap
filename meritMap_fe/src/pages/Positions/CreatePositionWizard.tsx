@@ -7,38 +7,80 @@ import {
   CheckCircle2,
   Sparkles,
   Plus,
-  ShieldCheck,
-  Briefcase,
-  Layers,
-  FileCheck2,
+  Trash2,
   AlertTriangle,
-  Info
+  Info,
+  ShieldAlert,
+  Percent,
 } from 'lucide-react';
+import { useOrganizations } from '../../organization/useOrganizations';
 import {
-  Position,
-  EvaluationCriterion,
-  EmploymentType,
-  WorkplaceType,
-  PositionStatus
-} from '../../types';
-import {
-  positionsService,
-  suggestedCriteriaCatalog
-} from '../../services/positionsService';
-import { currentUser } from '../../services/mockData';
+  positionsApi,
+  SUGGESTED_DEPARTMENTS,
+  EMPLOYMENT_TYPES,
+  WORKPLACE_TYPES,
+  CRITERIA_CATEGORIES,
+  type EmploymentType,
+  type WorkplaceType,
+  type PositionStatus,
+  type PositionCriteria,
+  type PositionCriteriaInput,
+  type CriteriaCategory,
+  type PositionWithCriteria,
+} from '../../services/api/positionsApi';
+import { isApiError } from '../../services/api/apiErrors';
 import { Button } from '../../components/common/Button';
 import { FormField } from '../../components/common/FormField';
 import { SkillTagInput } from '../../components/common/SkillTagInput';
 import { StepIndicator, StepItem } from '../../components/common/StepIndicator';
 import { WeightageMeter } from '../../components/common/WeightageMeter';
-import { CriteriaCard } from '../../components/common/CriteriaCard';
 import { Badge } from '../../components/common/Badge';
 
 const WIZARD_STEPS: StepItem[] = [
   { id: 1, title: 'Basic Information', subtitle: 'Role & Workspace' },
   { id: 2, title: 'Role Requirements', subtitle: 'Duties & Skills' },
   { id: 3, title: 'Evaluation Framework', subtitle: 'Criteria & Weights' },
-  { id: 4, title: 'Review & Publish', subtitle: 'Final Validation' }
+  { id: 4, title: 'Review & Publish', subtitle: 'Final Validation' },
+];
+
+export interface WizardCriterion {
+  readonly id: string;
+  name: string;
+  description: string;
+  weight: number;
+  category: CriteriaCategory;
+  evaluationGuide: string;
+}
+
+const DEFAULT_SUGGESTED_TEMPLATES: readonly Omit<WizardCriterion, 'id'>[] = [
+  {
+    name: 'Technical Mastery',
+    description: 'Demonstrated proficiency in core frameworks, architecture patterns, and clean code.',
+    weight: 35,
+    category: 'technical',
+    evaluationGuide: 'Code reviews, architectural whiteboarding, and practical coding exercises.',
+  },
+  {
+    name: 'Problem Solving & Reasoning',
+    description: 'Deconstructs complex problems, considers edge cases, and explains system tradeoffs.',
+    weight: 25,
+    category: 'technical',
+    evaluationGuide: 'Live troubleshooting scenarios and tradeoff discussions.',
+  },
+  {
+    name: 'Communication & Team Alignment',
+    description: 'Clear, concise verbal and written technical communication across teams.',
+    weight: 20,
+    category: 'behavioral',
+    evaluationGuide: 'Cross-functional scenario questions and design doc walkthroughs.',
+  },
+  {
+    name: 'Domain & System Knowledge',
+    description: 'Understanding of domain-specific scale, reliability, and security practices.',
+    weight: 20,
+    category: 'domain',
+    evaluationGuide: 'Past project impact discussions and architectural depth review.',
+  },
 ];
 
 export const CreatePositionWizard: React.FC = () => {
@@ -46,141 +88,213 @@ export const CreatePositionWizard: React.FC = () => {
   const { id } = useParams<{ id?: string }>();
   const isEditing = Boolean(id);
 
+  const { selectedOrganization } = useOrganizations();
+  const organizationId = selectedOrganization?.id ?? null;
+  const role = selectedOrganization?.role ?? null;
+
+  const canMutate = role === 'owner' || role === 'admin' || role === 'recruiter';
+
   const [currentStep, setCurrentStep] = useState(1);
   const [maxAccessibleStep, setMaxAccessibleStep] = useState(1);
+  const [loadingInitial, setLoadingInitial] = useState(isEditing);
+  const [saving, setSaving] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
+  const [conflictError, setConflictError] = useState<string | null>(null);
+
+  // Loaded position record for edit tracking
+  const [loadedPosition, setLoadedPosition] = useState<PositionWithCriteria | null>(null);
 
   // Form State
-  const [formData, setFormData] = useState<{
-    title: string;
-    department: string;
-    employmentType: EmploymentType;
-    workplaceType: WorkplaceType;
-    location: string;
-    minExperience: number;
-    maxExperience: number;
-    vacancies: number;
-    hiringManagerName: string;
-    hiringManagerEmail: string;
-    description: string;
-    summary: string;
-    responsibilitiesText: string;
-    qualificationsText: string;
-    preferredQualificationsText: string;
-    requiredSkills: string[];
-    preferredSkills: string[];
-    evaluationCriteria: EvaluationCriterion[];
-    status: PositionStatus;
-  }>({
-    title: '',
-    department: 'Engineering',
-    employmentType: 'Full-time',
-    workplaceType: 'Hybrid',
-    location: 'San Francisco, CA (Hybrid)',
-    minExperience: 5,
-    maxExperience: 9,
-    vacancies: 1,
-    hiringManagerName: currentUser.name,
-    hiringManagerEmail: currentUser.email,
-    description: '',
-    summary: '',
-    responsibilitiesText: '',
-    qualificationsText: '',
-    preferredQualificationsText: '',
-    requiredSkills: ['TypeScript', 'System Design'],
-    preferredSkills: ['Distributed Systems'],
-    evaluationCriteria: [],
-    status: 'Draft'
-  });
+  const [title, setTitle] = useState('');
+  const [deptSelection, setDeptSelection] = useState<string>('Engineering');
+  const [customDept, setCustomDept] = useState('');
+  const [employmentType, setEmploymentType] = useState<EmploymentType>('Full-time');
+  const [workplaceType, setWorkplaceType] = useState<WorkplaceType>('Hybrid');
+  const [location, setLocation] = useState('Remote');
+  const [minExperience, setMinExperience] = useState<number>(3);
+  const [maxExperience, setMaxExperience] = useState<number>(8);
+  const [vacancies, setVacancies] = useState<number>(1);
+  const [hiringManagerName, setHiringManagerName] = useState('');
+  const [description, setDescription] = useState('');
+  const [summary, setSummary] = useState('');
+  const [responsibilitiesText, setResponsibilitiesText] = useState('');
+  const [qualificationsText, setQualificationsText] = useState('');
+  const [preferredQualificationsText, setPreferredQualificationsText] = useState('');
+  const [requiredSkills, setRequiredSkills] = useState<string[]>(['TypeScript']);
+  const [preferredSkills, setPreferredSkills] = useState<string[]>([]);
+  const [criteria, setCriteria] = useState<WizardCriterion[]>([]);
 
   // Load existing data if editing
   useEffect(() => {
-    if (isEditing && id) {
-      const existing = positionsService.getPositionById(id);
-      if (existing) {
-        setFormData({
-          title: existing.title,
-          department: existing.department,
-          employmentType: existing.employmentType || (existing.type as EmploymentType) || 'Full-time',
-          workplaceType: existing.workplaceType || 'Hybrid',
-          location: existing.location,
-          minExperience: existing.minExperience ?? 5,
-          maxExperience: existing.maxExperience ?? 9,
-          vacancies: existing.vacancies ?? 1,
-          hiringManagerName: existing.hiringManager?.name || currentUser.name,
-          hiringManagerEmail: existing.hiringManager?.email || currentUser.email,
-          description: existing.description || '',
-          summary: existing.summary || '',
-          responsibilitiesText: (existing.responsibilities || []).join('\n'),
-          qualificationsText: (existing.qualifications || []).join('\n'),
-          preferredQualificationsText: (existing.preferredQualifications || []).join('\n'),
-          requiredSkills: existing.requiredSkills || [],
-          preferredSkills: existing.preferredSkills || [],
-          evaluationCriteria: existing.evaluationCriteria || [],
-          status: existing.status || 'Draft'
-        });
-        setMaxAccessibleStep(4);
-      } else {
-        navigate('/positions');
+    if (!isEditing || !id || !organizationId) {
+      if (!isEditing) {
+        // Defaults for fresh creation
+        setCriteria(
+          DEFAULT_SUGGESTED_TEMPLATES.map((t, i) => ({
+            ...t,
+            id: `crit_new_${i}`,
+          })),
+        );
       }
-    } else {
-      // Default template evaluation criteria for fresh creation
-      const defaults = positionsService.getSuggestedCriteria().slice(0, 4);
-      // Calibrate default weights to 100%: 35, 25, 20, 20
-      defaults[0].weight = 35;
-      defaults[1].weight = 25;
-      defaults[2].weight = 20;
-      defaults[3].weight = 20;
-      setFormData((prev) => ({
-        ...prev,
-        evaluationCriteria: defaults
-      }));
+      return;
     }
-  }, [id, isEditing, navigate]);
 
-  // Total weight calculation
-  const totalWeight = formData.evaluationCriteria.reduce(
-    (sum, c) => sum + (Number(c.weight) || 0),
-    0
-  );
-  const isWeightValid = totalWeight === 100;
+    setLoadingInitial(true);
+    positionsApi
+      .getById(organizationId, id)
+      .then((data) => {
+        setLoadedPosition(data);
+        setTitle(data.title);
 
-  // Validation per step
+        const isStandard = (SUGGESTED_DEPARTMENTS as readonly string[]).includes(data.department);
+        if (isStandard) {
+          setDeptSelection(data.department);
+          setCustomDept('');
+        } else {
+          setDeptSelection('__custom__');
+          setCustomDept(data.department);
+        }
+
+        setEmploymentType(data.employmentType);
+        setWorkplaceType(data.workplaceType);
+        setLocation(data.location);
+        setMinExperience(data.minYearsExperience);
+        setMaxExperience(data.maxYearsExperience);
+        setVacancies(data.vacancies);
+        setHiringManagerName(data.hiringManagerName ?? '');
+        setDescription(data.description ?? '');
+        setSummary(data.summary ?? '');
+        setResponsibilitiesText((data.responsibilities || []).join('\n'));
+        setQualificationsText((data.qualifications || []).join('\n'));
+        setPreferredQualificationsText((data.preferredQualifications || []).join('\n'));
+        setRequiredSkills([...data.requiredSkills]);
+        setPreferredSkills([...data.preferredSkills]);
+        setCriteria(
+          (data.criteria || []).map((c) => ({
+            id: c.id,
+            name: c.name,
+            description: c.description ?? '',
+            weight: c.weight,
+            category: c.category,
+            evaluationGuide: c.evaluationGuide ?? '',
+          })),
+        );
+        setMaxAccessibleStep(4);
+        setLoadingInitial(false);
+      })
+      .catch((err) => {
+        setLoadingInitial(false);
+        setErrors({ form: isApiError(err) ? err.message : 'Failed to load position.' });
+      });
+  }, [id, isEditing, organizationId]);
+
+  if (!canMutate) {
+    return (
+      <div className="page-container">
+        <div className="placeholder-card" style={{ padding: '3rem 1.5rem', textAlign: 'center' }}>
+          <div className="placeholder-icon" style={{ background: '#fef2f2', color: '#ef4444', margin: '0 auto 1rem' }}>
+            <ShieldAlert size={32} />
+          </div>
+          <h2 style={{ fontSize: '1.25rem', fontWeight: 600, color: '#1e293b', marginBottom: '0.5rem' }}>
+            Permission Denied
+          </h2>
+          <p style={{ color: '#64748b', maxWidth: '420px', margin: '0 auto 1.5rem' }}>
+            You do not have permission to create or edit job positions. Only workspace Owners, Admins, and Recruiters may modify positions.
+          </p>
+          <Button variant="secondary" onClick={() => navigate('/positions')}>
+            Back to Positions
+          </Button>
+        </div>
+      </div>
+    );
+  }
+
+  if (loadingInitial) {
+    return (
+      <div className="page-container">
+        <div className="placeholder-card" style={{ padding: '3rem', textAlign: 'center' }}>
+          <p style={{ color: '#64748b' }}>Loading position details...</p>
+        </div>
+      </div>
+    );
+  }
+
+  const effectiveDepartment = deptSelection === '__custom__' ? customDept.trim() : deptSelection;
+
+  // Weight Calculation
+  const totalWeight = criteria.reduce((sum, c) => sum + (Number(c.weight) || 0), 0);
+  const isWeight100 = totalWeight === 100;
+
+  // Validation
   const validateStep = (stepNumber: number): boolean => {
     const newErrors: Record<string, string> = {};
 
     if (stepNumber === 1) {
-      if (!formData.title.trim()) {
-        newErrors.title = 'Position title is required';
+      if (!title.trim()) {
+        newErrors.title = 'Position title is required.';
+      } else if (title.trim().length > 200) {
+        newErrors.title = 'Title cannot exceed 200 characters.';
       }
-      if (!formData.department.trim()) {
-        newErrors.department = 'Department is required';
+
+      if (!effectiveDepartment) {
+        newErrors.department = 'Department is required.';
+      } else if (effectiveDepartment.length > 100) {
+        newErrors.department = 'Department cannot exceed 100 characters.';
       }
-      if (formData.minExperience < 0) {
-        newErrors.minExperience = 'Min experience cannot be negative';
+
+      if (!location.trim()) {
+        newErrors.location = 'Location is required.';
       }
-      if (formData.maxExperience < formData.minExperience) {
-        newErrors.maxExperience = 'Max experience must be greater or equal to min experience';
+
+      if (minExperience < 0 || minExperience > 60) {
+        newErrors.minExperience = 'Min experience must be between 0 and 60 years.';
       }
-      if (formData.vacancies < 1) {
-        newErrors.vacancies = 'Vacancies must be at least 1';
+      if (maxExperience < 0 || maxExperience > 60) {
+        newErrors.maxExperience = 'Max experience must be between 0 and 60 years.';
       }
-      if (!formData.description.trim()) {
-        newErrors.description = 'Position description is required';
+      if (minExperience > maxExperience) {
+        newErrors.maxExperience = 'Minimum experience cannot exceed maximum experience.';
+      }
+
+      if (vacancies < 1) {
+        newErrors.vacancies = 'Vacancies must be at least 1.';
+      }
+
+      if (hiringManagerName.length > 150) {
+        newErrors.hiringManagerName = 'Hiring manager name cannot exceed 150 characters.';
+      }
+
+      if (!description.trim()) {
+        newErrors.description = 'Position description is required.';
       }
     }
 
     if (stepNumber === 2) {
-      if (formData.requiredSkills.length === 0) {
-        newErrors.requiredSkills = 'Please provide at least 1 required skill';
+      if (requiredSkills.length === 0) {
+        newErrors.requiredSkills = 'Please provide at least 1 required skill.';
       }
     }
 
     if (stepNumber === 3) {
-      if (formData.evaluationCriteria.length === 0) {
-        newErrors.evaluationCriteria = 'Please add at least one evaluation criterion';
-      } else if (!isWeightValid) {
-        newErrors.evaluationCriteria = `Criteria weights must sum to exactly 100% (currently ${totalWeight}%)`;
+      if (criteria.length > 30) {
+        newErrors.criteria = 'Cannot exceed 30 criteria.';
+      }
+      const names = new Set<string>();
+      for (const c of criteria) {
+        if (!c.name.trim()) {
+          newErrors.criteria = 'All criteria must have a name.';
+          break;
+        }
+        const lower = c.name.trim().toLowerCase();
+        if (names.has(lower)) {
+          newErrors.criteria = `Duplicate criterion name: "${c.name}".`;
+          break;
+        }
+        names.add(lower);
+        if (c.weight < 1 || c.weight > 100) {
+          newErrors.criteria = 'Criterion weights must each be between 1 and 100.';
+          break;
+        }
       }
     }
 
@@ -206,121 +320,230 @@ export const CreatePositionWizard: React.FC = () => {
     }
   };
 
-  // Evaluation criteria manipulation
-  const handleAddCriterion = (templateName?: string) => {
-    const template = templateName
-      ? suggestedCriteriaCatalog.find((c) => c.name === templateName)
-      : undefined;
-
+  // Criteria Management
+  const handleAddCriterion = (template?: Omit<WizardCriterion, 'id'>) => {
+    if (criteria.length >= 30) {
+      setErrors({ criteria: 'Maximum 30 criteria allowed.' });
+      return;
+    }
     const remaining = Math.max(0, 100 - totalWeight);
-    const newCriterion: EvaluationCriterion = {
-      id: `crit_${Date.now()}_${Math.random().toString(36).substr(2, 4)}`,
-      name: template?.name || 'Custom Evaluation Dimension',
-      description: template?.description || 'Define specific observable behaviors and performance standards.',
-      weight: remaining > 0 ? remaining : 10,
-      mandatory: template?.mandatory ?? false,
-      evidenceGuidance: template?.evidenceGuidance || 'Review candidate work samples, code artifacts, or interview answers.',
-      order: formData.evaluationCriteria.length + 1
+    const newCrit: WizardCriterion = {
+      id: `crit_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
+      name: template?.name || 'New Evaluation Dimension',
+      description: template?.description || '',
+      weight: template?.weight || (remaining > 0 ? Math.min(remaining, 20) : 10),
+      category: template?.category || 'technical',
+      evaluationGuide: template?.evaluationGuide || '',
     };
-
-    setFormData((prev) => ({
-      ...prev,
-      evaluationCriteria: [...prev.evaluationCriteria, newCriterion]
-    }));
+    setCriteria((prev) => [...prev, newCrit]);
   };
 
-  const handleUpdateCriterion = (index: number, updated: EvaluationCriterion) => {
-    setFormData((prev) => {
-      const copy = [...prev.evaluationCriteria];
-      copy[index] = updated;
-      return { ...prev, evaluationCriteria: copy };
+  const handleUpdateCriterion = (idx: number, patch: Partial<WizardCriterion>) => {
+    setCriteria((prev) => {
+      const copy = [...prev];
+      copy[idx] = { ...copy[idx], ...patch };
+      return copy;
     });
   };
 
-  const handleDeleteCriterion = (index: number) => {
-    setFormData((prev) => ({
-      ...prev,
-      evaluationCriteria: prev.evaluationCriteria.filter((_, idx) => idx !== index)
-    }));
+  const handleDeleteCriterion = (idx: number) => {
+    setCriteria((prev) => prev.filter((_, i) => i !== idx));
   };
 
-  const handleMoveCriterion = (fromIdx: number, toIdx: number) => {
-    setFormData((prev) => {
-      const copy = [...prev.evaluationCriteria];
-      const item = copy.splice(fromIdx, 1)[0];
-      copy.splice(toIdx, 0, item);
-      return { ...prev, evaluationCriteria: copy };
-    });
-  };
+  // Save / Publish
+  const handleSave = async (targetStatus: 'draft' | 'open') => {
+    if (!organizationId) return;
 
-  // Submission handler (Draft vs Publish)
-  const handleSavePosition = (targetStatus: PositionStatus) => {
-    // If publishing, ensure weight is 100%
-    if (targetStatus === 'Open' && !isWeightValid) {
+    if (targetStatus === 'open' && !isWeight100) {
       setCurrentStep(3);
       setErrors({
-        evaluationCriteria: `Cannot publish position: evaluation criteria weights must total 100% (currently ${totalWeight}%)`
+        criteria: `Cannot publish position: criteria weights must sum to exactly 100% (currently ${totalWeight}%).`,
       });
       return;
     }
 
-    if (!validateStep(1)) {
-      setCurrentStep(1);
+    if (!validateStep(1) || !validateStep(2) || !validateStep(3)) {
       return;
     }
 
-    const responsibilities = formData.responsibilitiesText
+    setSaving(true);
+    setConflictError(null);
+
+    const responsibilities = responsibilitiesText
+      .split('\n')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const qualifications = qualificationsText
+      .split('\n')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const preferredQualifications = preferredQualificationsText
       .split('\n')
       .map((s) => s.trim())
       .filter(Boolean);
 
-    const qualifications = formData.qualificationsText
-      .split('\n')
-      .map((s) => s.trim())
-      .filter(Boolean);
+    const criteriaPayload: PositionCriteriaInput[] = criteria.map((c) => ({
+      name: c.name.trim(),
+      description: c.description.trim() || null,
+      weight: Number(c.weight),
+      category: c.category,
+      evaluationGuide: c.evaluationGuide.trim() || null,
+    }));
 
-    const preferredQualifications = formData.preferredQualificationsText
-      .split('\n')
-      .map((s) => s.trim())
-      .filter(Boolean);
+    try {
+      if (isEditing && loadedPosition) {
+        const normTitle = title.trim();
+        const normLocation = location.trim();
+        const normDescription = description.trim();
+        const normSummary = summary.trim() || description.trim();
+        const normHiringManager = hiringManagerName.trim() || null;
+        const loadedSummary = loadedPosition.summary ?? loadedPosition.description;
 
-    const positionPayload = {
-      title: formData.title.trim(),
-      department: formData.department.trim(),
-      employmentType: formData.employmentType,
-      workplaceType: formData.workplaceType,
-      location: formData.location.trim(),
-      minExperience: Number(formData.minExperience),
-      maxExperience: Number(formData.maxExperience),
-      vacancies: Number(formData.vacancies),
-      hiringManager: {
-        name: formData.hiringManagerName.trim(),
-        email: formData.hiringManagerEmail.trim(),
-        avatar: currentUser.avatar
-      },
-      description: formData.description.trim(),
-      summary: formData.summary.trim() || formData.description.trim(),
-      responsibilities: responsibilities.length > 0 ? responsibilities : ['Lead engineering initiatives.'],
-      qualifications: qualifications.length > 0 ? qualifications : ['Relevant professional experience.'],
-      preferredQualifications,
-      requiredSkills: formData.requiredSkills,
-      preferredSkills: formData.preferredSkills,
-      evaluationCriteria: formData.evaluationCriteria,
-      status: targetStatus
-    };
+        const arraysEqual = (a: readonly string[], b: readonly string[]): boolean => {
+          if (a.length !== b.length) return false;
+          return a.every((val, i) => val === b[i]);
+        };
 
-    if (isEditing && id) {
-      positionsService.updatePosition(id, positionPayload);
-      navigate(`/positions/${id}`);
-    } else {
-      const created = positionsService.createPosition(positionPayload);
-      navigate(`/positions/${created.id}`);
+        const hasContentChanges =
+          normTitle !== loadedPosition.title ||
+          effectiveDepartment !== loadedPosition.department ||
+          employmentType !== loadedPosition.employmentType ||
+          workplaceType !== loadedPosition.workplaceType ||
+          normLocation !== loadedPosition.location ||
+          Number(minExperience) !== loadedPosition.minYearsExperience ||
+          Number(maxExperience) !== loadedPosition.maxYearsExperience ||
+          Number(vacancies) !== loadedPosition.vacancies ||
+          normHiringManager !== (loadedPosition.hiringManagerName || null) ||
+          normDescription !== (loadedPosition.description || '') ||
+          normSummary !== (loadedSummary || '') ||
+          !arraysEqual(responsibilities, loadedPosition.responsibilities) ||
+          !arraysEqual(qualifications, loadedPosition.qualifications) ||
+          !arraysEqual(preferredQualifications, loadedPosition.preferredQualifications) ||
+          !arraysEqual(requiredSkills, loadedPosition.requiredSkills) ||
+          !arraysEqual(preferredSkills, loadedPosition.preferredSkills) ||
+          targetStatus !== loadedPosition.status;
+
+        const criteriaEqual = (
+          a: readonly PositionCriteriaInput[],
+          b: readonly PositionCriteria[] | undefined,
+        ): boolean => {
+          const bList = b ?? [];
+          if (a.length !== bList.length) return false;
+          return a.every((item, i) => {
+            const loaded = bList[i];
+            if (!loaded) return false;
+            return (
+              item.name === loaded.name &&
+              (item.description ?? null) === (loaded.description ?? null) &&
+              item.weight === loaded.weight &&
+              (item.category ?? 'technical') === loaded.category &&
+              (item.evaluationGuide ?? null) === (loaded.evaluationGuide ?? null)
+            );
+          });
+        };
+
+        const hasCriteriaChanges = !criteriaEqual(criteriaPayload, loadedPosition.criteria);
+
+        let currentVersion = loadedPosition.version;
+
+        // Step 1: Update position details ONLY if content or status actually changed
+        if (hasContentChanges) {
+          const updated = await positionsApi.update(
+            organizationId,
+            loadedPosition.id,
+            currentVersion,
+            {
+              title: normTitle,
+              department: effectiveDepartment,
+              employmentType,
+              workplaceType,
+              location: normLocation,
+              minYearsExperience: Number(minExperience),
+              maxYearsExperience: Number(maxExperience),
+              vacancies: Number(vacancies),
+              hiringManagerName: normHiringManager,
+              description: normDescription,
+              summary: normSummary,
+              responsibilities,
+              qualifications,
+              preferredQualifications,
+              requiredSkills,
+              preferredSkills,
+              status: targetStatus,
+            },
+          );
+          currentVersion = updated.version;
+        }
+
+        // Step 2: Replace criteria ONLY if criteria actually changed
+        if (hasCriteriaChanges) {
+          await positionsApi.replaceCriteria(
+            organizationId,
+            loadedPosition.id,
+            currentVersion,
+            criteriaPayload,
+          );
+        }
+
+        navigate(`/positions/${loadedPosition.id}`);
+      } else {
+        // Step 1: Create Draft Position
+        const created = await positionsApi.create(organizationId, {
+          title: title.trim(),
+          department: effectiveDepartment,
+          employmentType,
+          workplaceType,
+          location: location.trim(),
+          minYearsExperience: Number(minExperience),
+          maxYearsExperience: Number(maxExperience),
+          vacancies: Number(vacancies),
+          hiringManagerName: hiringManagerName.trim() || null,
+          description: description.trim(),
+          summary: summary.trim() || description.trim(),
+          responsibilities,
+          qualifications,
+          preferredQualifications,
+          requiredSkills,
+          preferredSkills,
+        });
+
+        let nextVersion = created.version;
+
+        // Step 2: Add criteria
+        if (criteriaPayload.length > 0) {
+          const withCrit = await positionsApi.replaceCriteria(
+            organizationId,
+            created.id,
+            nextVersion,
+            criteriaPayload,
+          );
+          nextVersion = withCrit.version;
+        }
+
+        // Step 3: If target is open, update status
+        if (targetStatus === 'open') {
+          await positionsApi.update(organizationId, created.id, nextVersion, { status: 'open' });
+        }
+
+        navigate(`/positions/${created.id}`);
+      }
+    } catch (err) {
+      setSaving(false);
+      if (isApiError(err) && err.status === 409) {
+        setConflictError(
+          'This position was modified by another user. Please reload the page to get the latest changes before saving.',
+        );
+      } else {
+        setErrors({
+          form: isApiError(err) ? err.message : 'An error occurred while saving the position.',
+        });
+      }
     }
   };
 
   return (
-    <div className="page-container" style={{ maxWidth: '1000px', margin: '0 auto' }}>
-      {/* Top Header */}
+    <div className="page-container" style={{ maxWidth: '960px', margin: '0 auto' }}>
+      {/* Header */}
       <div className="page-header-banner">
         <div style={{ display: 'flex', alignItems: 'center', gap: '0.875rem' }}>
           <button
@@ -333,658 +556,586 @@ export const CreatePositionWizard: React.FC = () => {
           </button>
           <div>
             <h1 className="page-title">
-              {isEditing ? `Edit Position: ${formData.title || 'Role'}` : 'Create Job Position'}
+              {isEditing ? `Edit Position: ${title || 'Role'}` : 'Create Job Position'}
             </h1>
             <p className="page-subtitle">
-              Define candidate requirements, role scope, and structured evidence evaluation rubrics.
+              Configure role specifications, experience parameters, and structured evaluation rubrics.
             </p>
           </div>
         </div>
-
-        <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
-          <Button
-            variant="secondary"
-            icon={<Save size={14} />}
-            onClick={() => handleSavePosition('Draft')}
-          >
-            Save as Draft
-          </Button>
-
-          {currentStep === 4 && (
-            <Button
-              variant="primary"
-              icon={<CheckCircle2 size={15} />}
-              onClick={() => handleSavePosition('Open')}
-              disabled={!isWeightValid}
-            >
-              Publish Position
-            </Button>
-          )}
-        </div>
       </div>
 
-      {/* Wizard Step Indicator */}
-      <StepIndicator
-        steps={WIZARD_STEPS}
-        currentStep={currentStep}
-        onStepClick={(step) => {
-          if (step <= maxAccessibleStep) {
-            setCurrentStep(step);
-          }
-        }}
-        maxAccessibleStep={maxAccessibleStep}
-      />
-
-      {/* =========================================================================
-          STEP 1: BASIC INFORMATION
-          ========================================================================= */}
-      {currentStep === 1 && (
-        <div className="card">
-          <div className="card-header">
-            <div className="card-title-group">
-              <h3 className="card-title">Step 1: Basic Role Information</h3>
-              <p className="card-subtitle">
-                Core position metadata, department placement, and location parameters.
-              </p>
-            </div>
+      {/* Conflict Error Banner */}
+      {conflictError && (
+        <div
+          style={{
+            background: '#fef2f2',
+            border: '1px solid #fecaca',
+            color: '#991b1b',
+            borderRadius: '8px',
+            padding: '1rem 1.25rem',
+            marginBottom: '1.25rem',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+            <AlertTriangle size={20} />
+            <span style={{ fontSize: '14px', fontWeight: 500 }}>{conflictError}</span>
           </div>
-
-          <div className="card-body" style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
-            {/* Title & Department */}
-            <div className="form-grid-2">
-              <FormField label="Position Title" required error={errors.title}>
-                <input
-                  type="text"
-                  className="form-input"
-                  placeholder="e.g. Senior Frontend Platform Architect"
-                  value={formData.title}
-                  onChange={(e) => setFormData({ ...formData, title: e.target.value })}
-                />
-              </FormField>
-
-              <FormField label="Department" required error={errors.department}>
-                <select
-                  className="form-select"
-                  value={formData.department}
-                  onChange={(e) => setFormData({ ...formData, department: e.target.value })}
-                >
-                  <option value="Core Infrastructure">Core Infrastructure</option>
-                  <option value="Applied AI & Reasoning">Applied AI & Reasoning</option>
-                  <option value="Product Experience">Product Experience</option>
-                  <option value="Web Foundations">Web Foundations</option>
-                  <option value="Enterprise Platform">Enterprise Platform</option>
-                  <option value="Security & Compliance">Security & Compliance</option>
-                  <option value="Talent & Operations">Talent & Operations</option>
-                </select>
-              </FormField>
-            </div>
-
-            {/* Employment Type, Workplace Type & Location */}
-            <div className="form-grid-3">
-              <FormField label="Employment Type">
-                <select
-                  className="form-select"
-                  value={formData.employmentType}
-                  onChange={(e) =>
-                    setFormData({ ...formData, employmentType: e.target.value as EmploymentType })
-                  }
-                >
-                  <option value="Full-time">Full-time</option>
-                  <option value="Part-time">Part-time</option>
-                  <option value="Contract">Contract</option>
-                  <option value="Internship">Internship</option>
-                </select>
-              </FormField>
-
-              <FormField label="Workplace Type">
-                <select
-                  className="form-select"
-                  value={formData.workplaceType}
-                  onChange={(e) =>
-                    setFormData({ ...formData, workplaceType: e.target.value as WorkplaceType })
-                  }
-                >
-                  <option value="Hybrid">Hybrid</option>
-                  <option value="Remote">Remote</option>
-                  <option value="On-site">On-site</option>
-                </select>
-              </FormField>
-
-              <FormField label="Location">
-                <input
-                  type="text"
-                  className="form-input"
-                  placeholder="e.g. San Francisco, CA / Remote"
-                  value={formData.location}
-                  onChange={(e) => setFormData({ ...formData, location: e.target.value })}
-                />
-              </FormField>
-            </div>
-
-            {/* Experience Range & Vacancies */}
-            <div className="form-grid-3">
-              <FormField label="Min Experience (Years)" error={errors.minExperience}>
-                <input
-                  type="number"
-                  min={0}
-                  max={30}
-                  className="form-input"
-                  value={formData.minExperience}
-                  onChange={(e) =>
-                    setFormData({ ...formData, minExperience: parseInt(e.target.value, 10) || 0 })
-                  }
-                />
-              </FormField>
-
-              <FormField label="Max Experience (Years)" error={errors.maxExperience}>
-                <input
-                  type="number"
-                  min={formData.minExperience}
-                  max={40}
-                  className="form-input"
-                  value={formData.maxExperience}
-                  onChange={(e) =>
-                    setFormData({ ...formData, maxExperience: parseInt(e.target.value, 10) || 0 })
-                  }
-                />
-              </FormField>
-
-              <FormField label="Open Vacancies" error={errors.vacancies}>
-                <input
-                  type="number"
-                  min={1}
-                  max={50}
-                  className="form-input"
-                  value={formData.vacancies}
-                  onChange={(e) =>
-                    setFormData({ ...formData, vacancies: parseInt(e.target.value, 10) || 1 })
-                  }
-                />
-              </FormField>
-            </div>
-
-            {/* Hiring Manager */}
-            <div className="form-grid-2">
-              <FormField label="Hiring Manager Name">
-                <input
-                  type="text"
-                  className="form-input"
-                  placeholder="e.g. Alex Morgan"
-                  value={formData.hiringManagerName}
-                  onChange={(e) => setFormData({ ...formData, hiringManagerName: e.target.value })}
-                />
-              </FormField>
-
-              <FormField label="Hiring Manager Email">
-                <input
-                  type="email"
-                  className="form-input"
-                  placeholder="e.g. alex.morgan@acmetech.io"
-                  value={formData.hiringManagerEmail}
-                  onChange={(e) => setFormData({ ...formData, hiringManagerEmail: e.target.value })}
-                />
-              </FormField>
-            </div>
-
-            {/* Description */}
-            <FormField
-              label="Position Description & Purpose"
-              required
-              helperText="Brief overview of the mission and scope"
-              error={errors.description}
-            >
-              <textarea
-                className="form-textarea"
-                rows={4}
-                placeholder="Describe the overarching mission and why this role is critical to company success..."
-                value={formData.description}
-                onChange={(e) => setFormData({ ...formData, description: e.target.value })}
-              />
-            </FormField>
-          </div>
-
-          <div className="card-footer" style={{ justifyContent: 'flex-end' }}>
-            <Button variant="primary" icon={<ArrowRight size={15} />} iconPosition="right" onClick={handleNextStep}>
-              Next: Role Requirements
-            </Button>
-          </div>
+          <Button variant="secondary" size="sm" onClick={() => window.location.reload()}>
+            Reload Page
+          </Button>
         </div>
       )}
 
-      {/* =========================================================================
-          STEP 2: ROLE REQUIREMENTS
-          ========================================================================= */}
-      {currentStep === 2 && (
-        <div className="card">
-          <div className="card-header">
-            <div className="card-title-group">
-              <h3 className="card-title">Step 2: Role Requirements & Competency Skills</h3>
-              <p className="card-subtitle">
-                Specify responsibilities, required qualifications, and dynamic skill tags.
-              </p>
-            </div>
-          </div>
+      {/* General Form Error Banner */}
+      {errors.form && (
+        <div
+          style={{
+            background: '#fef2f2',
+            border: '1px solid #fecaca',
+            color: '#991b1b',
+            borderRadius: '8px',
+            padding: '0.875rem 1.25rem',
+            marginBottom: '1.25rem',
+            display: 'flex',
+            alignItems: 'center',
+            gap: '0.625rem',
+          }}
+        >
+          <AlertTriangle size={18} />
+          <span style={{ fontSize: '14px' }}>{errors.form}</span>
+        </div>
+      )}
 
-          <div className="card-body" style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
-            {/* Job Summary */}
-            <FormField label="Executive Role Summary" helperText="1-2 sentences summarizing expectations">
+      {/* Step Indicator */}
+      <div style={{ marginBottom: '1.5rem' }}>
+        <StepIndicator
+          steps={WIZARD_STEPS}
+          currentStep={currentStep}
+          maxAccessibleStep={maxAccessibleStep}
+          onStepClick={(stepId) => {
+            if (stepId <= maxAccessibleStep) {
+              setCurrentStep(stepId);
+            }
+          }}
+        />
+      </div>
+
+      {/* Form Steps */}
+      <div className="card" style={{ padding: '1.75rem', marginBottom: '1.5rem' }}>
+        {/* STEP 1: Basic Information */}
+        {currentStep === 1 && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
+            <h2 style={{ fontSize: '1.125rem', fontWeight: 600, color: '#0f172a', marginBottom: '0.5rem' }}>
+              Basic Information
+            </h2>
+
+            <FormField label="Job Position Title" required error={errors.title}>
               <input
                 type="text"
                 className="form-input"
-                placeholder="e.g. Senior technical leadership driving web platform foundations and state architecture."
-                value={formData.summary}
-                onChange={(e) => setFormData({ ...formData, summary: e.target.value })}
+                placeholder="e.g. Senior Backend Engineer"
+                value={title}
+                onChange={(e) => setTitle(e.target.value)}
               />
             </FormField>
 
-            {/* Key Responsibilities */}
-            <FormField
-              label="Key Responsibilities (One per line)"
-              helperText="Enter each core duty on a new line"
-            >
+            {/* Department (Suggestions + Custom) */}
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem' }}>
+              <FormField label="Department" required error={errors.department}>
+                <select
+                  aria-label="Department"
+                  className="form-select"
+                  value={deptSelection}
+                  onChange={(e) => setDeptSelection(e.target.value)}
+                >
+                  {SUGGESTED_DEPARTMENTS.map((dept) => (
+                    <option key={dept} value={dept}>
+                      {dept}
+                    </option>
+                  ))}
+                  <option value="__custom__">Custom Department...</option>
+                </select>
+              </FormField>
+
+              {deptSelection === '__custom__' && (
+                <FormField label="Custom Department Name" required error={errors.department}>
+                  <input
+                    type="text"
+                    aria-label="Custom Department Name"
+                    className="form-input"
+                    placeholder="Enter custom department name"
+                    value={customDept}
+                    onChange={(e) => setCustomDept(e.target.value)}
+                  />
+                </FormField>
+              )}
+            </div>
+
+            {/* Employment Type & Workplace Type */}
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '1rem' }}>
+              <FormField label="Employment Type" required>
+                <select
+                  aria-label="Employment Type"
+                  className="form-select"
+                  value={employmentType}
+                  onChange={(e) => setEmploymentType(e.target.value as EmploymentType)}
+                >
+                  {EMPLOYMENT_TYPES.map((t) => (
+                    <option key={t} value={t}>
+                      {t}
+                    </option>
+                  ))}
+                </select>
+              </FormField>
+
+              <FormField label="Workplace Type" required>
+                <select
+                  aria-label="Workplace Type"
+                  className="form-select"
+                  value={workplaceType}
+                  onChange={(e) => setWorkplaceType(e.target.value as WorkplaceType)}
+                >
+                  {WORKPLACE_TYPES.map((w) => (
+                    <option key={w} value={w}>
+                      {w}
+                    </option>
+                  ))}
+                </select>
+              </FormField>
+
+              <FormField label="Location" required error={errors.location}>
+                <input
+                  type="text"
+                  aria-label="Location"
+                  className="form-input"
+                  placeholder="e.g. San Francisco, CA or Remote"
+                  value={location}
+                  onChange={(e) => setLocation(e.target.value)}
+                />
+              </FormField>
+            </div>
+
+            {/* Experience Range (0-60) & Vacancies */}
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '1rem' }}>
+              <FormField label="Min Experience (Years)" required error={errors.minExperience}>
+                <input
+                  type="number"
+                  aria-label="Min Experience (Years)"
+                  className="form-input"
+                  min={0}
+                  max={60}
+                  value={minExperience}
+                  onChange={(e) => setMinExperience(parseInt(e.target.value, 10) || 0)}
+                />
+              </FormField>
+
+              <FormField label="Max Experience (Years)" required error={errors.maxExperience}>
+                <input
+                  type="number"
+                  aria-label="Max Experience (Years)"
+                  className="form-input"
+                  min={0}
+                  max={60}
+                  value={maxExperience}
+                  onChange={(e) => setMaxExperience(parseInt(e.target.value, 10) || 0)}
+                />
+              </FormField>
+
+              <FormField label="Vacancies" required error={errors.vacancies}>
+                <input
+                  type="number"
+                  aria-label="Vacancies"
+                  className="form-input"
+                  min={1}
+                  value={vacancies}
+                  onChange={(e) => setVacancies(parseInt(e.target.value, 10) || 1)}
+                />
+              </FormField>
+            </div>
+
+            {/* Hiring Manager Name (Optional, No Email) */}
+            <FormField label="Hiring Manager Name (Optional)" error={errors.hiringManagerName}>
+              <input
+                type="text"
+                aria-label="Hiring Manager Name (Optional)"
+                className="form-input"
+                placeholder="e.g. Alex Rivera"
+                value={hiringManagerName}
+                onChange={(e) => setHiringManagerName(e.target.value)}
+              />
+            </FormField>
+
+            {/* Description & Summary */}
+            <FormField label="Role Description" required error={errors.description}>
               <textarea
-                className="form-textarea"
+                aria-label="Role Description"
+                className="form-input"
                 rows={4}
-                placeholder={`Design and scale modular frontend architectures.\nPartner with design and product leads on technical feasibility.\nOptimize client bundle size and Core Web Vitals.`}
-                value={formData.responsibilitiesText}
-                onChange={(e) => setFormData({ ...formData, responsibilitiesText: e.target.value })}
+                placeholder="Detailed description of the role, team context, and key objectives..."
+                value={description}
+                onChange={(e) => setDescription(e.target.value)}
               />
             </FormField>
 
-            {/* Required Qualifications */}
-            <FormField
-              label="Required Qualifications (One per line)"
-              helperText="Minimum non-negotiable professional achievements"
-            >
+            <FormField label="Short Summary (Optional)">
               <textarea
-                className="form-textarea"
-                rows={3}
-                placeholder={`5+ years building production applications with modern TypeScript & React.\nDemonstrated mastery of distributed state caching and web performance.\nStrong technical writing and RFC collaboration experience.`}
-                value={formData.qualificationsText}
-                onChange={(e) => setFormData({ ...formData, qualificationsText: e.target.value })}
-              />
-            </FormField>
-
-            {/* Preferred Qualifications */}
-            <FormField
-              label="Preferred / Bonus Qualifications (One per line)"
-              helperText="Nice-to-have capabilities that elevate candidate ranking"
-            >
-              <textarea
-                className="form-textarea"
+                className="form-input"
                 rows={2}
-                placeholder={`Prior experience building custom bundlers, CLI tooling, or AST codemods.\nContributions to major open-source web ecosystems.`}
-                value={formData.preferredQualificationsText}
-                onChange={(e) => setFormData({ ...formData, preferredQualificationsText: e.target.value })}
+                placeholder="A concise 1-2 sentence preview for position cards..."
+                value={summary}
+                onChange={(e) => setSummary(e.target.value)}
               />
             </FormField>
+          </div>
+        )}
 
-            {/* Required Skills Tags */}
-            <FormField
-              label="Required Skills"
-              required
-              helperText="Type skill and press Enter or comma"
-              error={errors.requiredSkills}
-            >
+        {/* STEP 2: Role Requirements */}
+        {currentStep === 2 && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
+            <h2 style={{ fontSize: '1.125rem', fontWeight: 600, color: '#0f172a', marginBottom: '0.5rem' }}>
+              Role Requirements & Skills
+            </h2>
+
+            <FormField label="Required Skills (Tags)" required error={errors.requiredSkills}>
               <SkillTagInput
-                skills={formData.requiredSkills}
-                onChange={(skills) => setFormData({ ...formData, requiredSkills: skills })}
-                suggestedSkills={['TypeScript', 'React 19', 'GraphQL', 'System Design', 'Web Vitals', 'Node.js', 'Go', 'Kubernetes']}
+                skills={requiredSkills}
+                onChange={setRequiredSkills}
+                placeholder="Type skill and press Enter (e.g. Go, Distributed Systems)"
               />
             </FormField>
 
-            {/* Preferred Skills Tags */}
-            <FormField
-              label="Preferred Skills (Bonus)"
-              helperText="Type bonus skill and press Enter or comma"
-            >
+            <FormField label="Preferred Skills (Tags)">
               <SkillTagInput
-                skills={formData.preferredSkills}
-                onChange={(skills) => setFormData({ ...formData, preferredSkills: skills })}
-                suggestedSkills={['eBPF', 'Rust', 'Docker', 'WebSockets', 'Tailwind', 'Next.js', 'Micro-frontends']}
+                skills={preferredSkills}
+                onChange={setPreferredSkills}
+                placeholder="Type skill and press Enter (e.g. Kubernetes, GraphQL)"
+              />
+            </FormField>
+
+            <FormField label="Key Responsibilities (One per line)">
+              <textarea
+                className="form-input"
+                rows={4}
+                placeholder="Design and scale distributed APIs...&#10;Collaborate with product and data engineering...&#10;Mentor engineers..."
+                value={responsibilitiesText}
+                onChange={(e) => setResponsibilitiesText(e.target.value)}
+              />
+            </FormField>
+
+            <FormField label="Required Qualifications (One per line)">
+              <textarea
+                className="form-input"
+                rows={4}
+                placeholder="BS/MS in Computer Science or equivalent experience...&#10;Proven experience with relational databases..."
+                value={qualificationsText}
+                onChange={(e) => setQualificationsText(e.target.value)}
+              />
+            </FormField>
+
+            <FormField label="Preferred Qualifications (One per line)">
+              <textarea
+                className="form-input"
+                rows={3}
+                placeholder="Experience with event-driven architectures...&#10;Contributions to open-source software..."
+                value={preferredQualificationsText}
+                onChange={(e) => setPreferredQualificationsText(e.target.value)}
               />
             </FormField>
           </div>
+        )}
 
-          <div className="card-footer" style={{ justifyContent: 'space-between' }}>
-            <Button variant="secondary" icon={<ArrowLeft size={15} />} onClick={handlePrevStep}>
-              Back
-            </Button>
-            <Button variant="primary" icon={<ArrowRight size={15} />} iconPosition="right" onClick={handleNextStep}>
-              Next: Evaluation Framework
-            </Button>
-          </div>
-        </div>
-      )}
-
-      {/* =========================================================================
-          STEP 3: EVALUATION FRAMEWORK
-          ========================================================================= */}
-      {currentStep === 3 && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
-          {/* Ethics & Bias Protection Notice */}
-          <div
-            style={{
-              padding: '1rem 1.25rem',
-              borderRadius: '12px',
-              background: '#eef2ff',
-              border: '1px solid #c7d2fe',
-              display: 'flex',
-              gap: '0.875rem',
-              alignItems: 'flex-start'
-            }}
-          >
-            <ShieldCheck size={22} color="#6366f1" style={{ flexShrink: 0, marginTop: '2px' }} />
-            <div>
-              <div style={{ fontSize: '14px', fontWeight: 700, color: '#3730a3' }}>
-                MeritMap Evidence-Based Evaluation Standard
-              </div>
-              <p style={{ fontSize: '12px', color: '#4338ca', marginTop: '3px', lineHeight: 1.5 }}>
-                Structured rubrics enforce hiring on merit. Weights must sum to exactly 100%. Protected personal attributes (age, gender, religion, ethnicity, marital status) are excluded from scoring rubrics by design.
-              </p>
-            </div>
-          </div>
-
-          {/* Dynamic Weightage Meter Progress */}
-          <WeightageMeter criteria={formData.evaluationCriteria} />
-
-          {/* Error Banner if invalid weight */}
-          {errors.evaluationCriteria && (
-            <div
-              style={{
-                padding: '0.75rem 1rem',
-                borderRadius: '8px',
-                background: '#fef2f2',
-                border: '1px solid #fecaca',
-                color: '#991b1b',
-                fontSize: '13px',
-                display: 'flex',
-                alignItems: 'center',
-                gap: '8px'
-              }}
-            >
-              <AlertTriangle size={16} />
-              <span>{errors.evaluationCriteria}</span>
-            </div>
-          )}
-
-          {/* Criteria Cards List */}
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-            {formData.evaluationCriteria.map((criterion, idx) => (
-              <CriteriaCard
-                key={criterion.id || idx}
-                criterion={criterion}
-                index={idx}
-                totalCount={formData.evaluationCriteria.length}
-                onUpdate={(updated) => handleUpdateCriterion(idx, updated)}
-                onDelete={() => handleDeleteCriterion(idx)}
-                onMoveUp={() => handleMoveCriterion(idx, idx - 1)}
-                onMoveDown={() => handleMoveCriterion(idx, idx + 1)}
-              />
-            ))}
-          </div>
-
-          {/* Add Criteria & Suggested Catalog */}
-          <div className="card" style={{ padding: '1.25rem' }}>
+        {/* STEP 3: Evaluation Framework (Criteria) */}
+        {currentStep === 3 && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.75rem' }}>
               <div>
-                <span style={{ fontSize: '13px', fontWeight: 600, color: '#0f172a' }}>
-                  Quick Add Suggested Criteria:
-                </span>
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem', marginTop: '0.5rem' }}>
-                  {suggestedCriteriaCatalog.map((sug) => {
-                    const alreadyAdded = formData.evaluationCriteria.some(
-                      (c) => c.name.toLowerCase() === sug.name.toLowerCase()
-                    );
-                    return (
-                      <button
-                        key={sug.name}
-                        type="button"
-                        disabled={alreadyAdded}
-                        className="skill-suggestion-pill"
-                        style={alreadyAdded ? { opacity: 0.5, cursor: 'default' } : undefined}
-                        onClick={() => handleAddCriterion(sug.name)}
-                      >
-                        <Plus size={12} />
-                        <span>{sug.name}</span>
-                      </button>
-                    );
-                  })}
-                </div>
+                <h2 style={{ fontSize: '1.125rem', fontWeight: 600, color: '#0f172a' }}>
+                  Evaluation Rubric & Criteria
+                </h2>
+                <p style={{ fontSize: '13px', color: '#64748b' }}>
+                  Define weighted dimensions for candidate evaluation. (Drafts may have incomplete weights; published roles require exactly 100%).
+                </p>
               </div>
 
+              <div style={{ display: 'flex', gap: '0.5rem' }}>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  icon={<Plus size={14} />}
+                  onClick={() => handleAddCriterion()}
+                  disabled={criteria.length >= 30}
+                >
+                  Add Custom Criterion
+                </Button>
+              </div>
+            </div>
+
+            {/* Weight Allocation Meter */}
+            <WeightageMeter
+              criteria={criteria.map((c) => ({
+                id: c.id,
+                name: c.name,
+                description: c.description,
+                weight: c.weight,
+                mandatory: false,
+                evidenceGuidance: c.evaluationGuide,
+                order: 1,
+              }))}
+            />
+
+            {errors.criteria && (
+              <div
+                style={{
+                  background: '#fef2f2',
+                  border: '1px solid #fecaca',
+                  color: '#991b1b',
+                  borderRadius: '6px',
+                  padding: '0.625rem 0.875rem',
+                  fontSize: '13px',
+                }}
+              >
+                {errors.criteria}
+              </div>
+            )}
+
+            {/* Suggested Template Chips */}
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap', padding: '0.75rem', background: '#f8fafc', borderRadius: '8px' }}>
+              <span style={{ fontSize: '12px', fontWeight: 600, color: '#64748b' }}>Suggested Rubrics:</span>
+              {DEFAULT_SUGGESTED_TEMPLATES.map((tmpl) => (
+                <button
+                  key={tmpl.name}
+                  type="button"
+                  className="skill-chip"
+                  style={{ cursor: 'pointer', background: '#ffffff', border: '1px solid #cbd5e1' }}
+                  onClick={() => handleAddCriterion(tmpl)}
+                  disabled={criteria.length >= 30}
+                >
+                  + {tmpl.name} ({tmpl.weight}%)
+                </button>
+              ))}
+            </div>
+
+            {/* Criteria List */}
+            {criteria.length === 0 ? (
+              <div className="placeholder-card" style={{ padding: '2rem', textAlign: 'center' }}>
+                <p style={{ color: '#64748b' }}>No criteria added yet. Add a custom dimension or select a suggestion above.</p>
+              </div>
+            ) : (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+                {criteria.map((crit, idx) => (
+                  <div
+                    key={crit.id}
+                    className="card"
+                    style={{
+                      padding: '1rem 1.25rem',
+                      background: '#ffffff',
+                      border: '1px solid #e2e8f0',
+                      borderRadius: '8px',
+                    }}
+                  >
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '0.75rem' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flex: 1, marginRight: '1rem' }}>
+                        <span className="criteria-order-badge">#{idx + 1}</span>
+                        <input
+                          type="text"
+                          className="form-input"
+                          style={{ fontWeight: 600, fontSize: '14px' }}
+                          value={crit.name}
+                          onChange={(e) => handleUpdateCriterion(idx, { name: e.target.value })}
+                          placeholder="Criterion Name (e.g. Technical Depth)"
+                        />
+                      </div>
+
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+                        <select
+                          className="form-select"
+                          style={{ width: '130px', height: '34px', fontSize: '12px' }}
+                          value={crit.category}
+                          onChange={(e) =>
+                            handleUpdateCriterion(idx, {
+                              category: e.target.value as CriteriaCategory,
+                            })
+                          }
+                        >
+                          {CRITERIA_CATEGORIES.map((cat) => (
+                            <option key={cat} value={cat}>
+                              {cat}
+                            </option>
+                          ))}
+                        </select>
+
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.25rem' }}>
+                          <input
+                            type="number"
+                            min={1}
+                            max={100}
+                            className="form-input"
+                            style={{ width: '65px', height: '34px', textAlign: 'center' }}
+                            value={crit.weight}
+                            onChange={(e) =>
+                              handleUpdateCriterion(idx, {
+                                weight: Math.max(1, Math.min(100, parseInt(e.target.value, 10) || 1)),
+                              })
+                            }
+                          />
+                          <span style={{ fontSize: '13px', fontWeight: 600, color: '#64748b' }}>%</span>
+                        </div>
+
+                        <button
+                          type="button"
+                          className="criteria-btn-action delete"
+                          onClick={() => handleDeleteCriterion(idx)}
+                          title="Remove criterion"
+                        >
+                          <Trash2 size={15} />
+                        </button>
+                      </div>
+                    </div>
+
+                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>
+                      <div>
+                        <label style={{ fontSize: '11px', fontWeight: 600, color: '#64748b', display: 'block', marginBottom: '3px' }}>
+                          Description & Standards
+                        </label>
+                        <textarea
+                          className="form-input"
+                          rows={2}
+                          style={{ fontSize: '12px' }}
+                          placeholder="Describe specific observable skills or performance expected..."
+                          value={crit.description}
+                          onChange={(e) => handleUpdateCriterion(idx, { description: e.target.value })}
+                        />
+                      </div>
+                      <div>
+                        <label style={{ fontSize: '11px', fontWeight: 600, color: '#64748b', display: 'block', marginBottom: '3px' }}>
+                          Interviewer Evaluation Guide
+                        </label>
+                        <textarea
+                          className="form-input"
+                          rows={2}
+                          style={{ fontSize: '12px' }}
+                          placeholder="Questions, evidence guidance, or rubric signals to assess..."
+                          value={crit.evaluationGuide}
+                          onChange={(e) => handleUpdateCriterion(idx, { evaluationGuide: e.target.value })}
+                        />
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* STEP 4: Review & Publish */}
+        {currentStep === 4 && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
+            <h2 style={{ fontSize: '1.125rem', fontWeight: 600, color: '#0f172a' }}>
+              Review & Finalize
+            </h2>
+            <p style={{ fontSize: '13px', color: '#64748b', marginTop: '-0.75rem' }}>
+              Confirm your job position details before saving as draft or publishing as active open role.
+            </p>
+
+            <div style={{ background: '#f8fafc', padding: '1.25rem', borderRadius: '8px', border: '1px solid #e2e8f0' }}>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '0.75rem' }}>
+                <h3 style={{ fontSize: '1.25rem', fontWeight: 700, color: '#0f172a' }}>{title}</h3>
+                <Badge variant={isWeight100 ? 'success' : 'neutral'}>
+                  {isWeight100 ? 'Ready to Publish' : 'Draft Ready'}
+                </Badge>
+              </div>
+
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '1.5rem', fontSize: '13px', color: '#475569' }}>
+                <div><strong>Department:</strong> {effectiveDepartment}</div>
+                <div><strong>Type:</strong> {employmentType} ({workplaceType})</div>
+                <div><strong>Location:</strong> {location}</div>
+                <div><strong>Experience:</strong> {minExperience}–{maxExperience} years</div>
+                <div><strong>Vacancies:</strong> {vacancies}</div>
+                {hiringManagerName && <div><strong>Hiring Manager:</strong> {hiringManagerName}</div>}
+              </div>
+            </div>
+
+            {/* Criteria Summary */}
+            <div>
+              <h4 style={{ fontSize: '14px', fontWeight: 600, color: '#1e293b', marginBottom: '0.5rem' }}>
+                Evaluation Dimensions ({criteria.length} Criteria • Total: {totalWeight}%)
+              </h4>
+              <WeightageMeter
+                criteria={criteria.map((c) => ({
+                  id: c.id,
+                  name: c.name,
+                  description: c.description,
+                  weight: c.weight,
+                  mandatory: false,
+                  evidenceGuidance: c.evaluationGuide,
+                  order: 1,
+                }))}
+              />
+            </div>
+          </div>
+        )}
+
+        {/* Footer Navigation Buttons */}
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            borderTop: '1px solid #f1f5f9',
+            paddingTop: '1.25rem',
+            marginTop: '1.5rem',
+          }}
+        >
+          <div>
+            {currentStep > 1 && (
               <Button
                 variant="secondary"
-                icon={<Plus size={15} />}
-                onClick={() => handleAddCriterion()}
+                icon={<ArrowLeft size={16} />}
+                onClick={handlePrevStep}
+                disabled={saving}
               >
-                Add Custom Criterion
+                Previous Step
               </Button>
-            </div>
+            )}
           </div>
 
-          {/* Navigation Controls */}
-          <div className="card" style={{ padding: '1rem 1.25rem' }}>
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-              <Button variant="secondary" icon={<ArrowLeft size={15} />} onClick={handlePrevStep}>
-                Back: Requirements
-              </Button>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+            <Button
+              variant="secondary"
+              icon={<Save size={15} />}
+              onClick={() => handleSave('draft')}
+              disabled={saving}
+            >
+              {saving ? 'Saving...' : 'Save as Draft'}
+            </Button>
+
+            {currentStep < 4 ? (
               <Button
                 variant="primary"
-                icon={<ArrowRight size={15} />}
-                iconPosition="right"
+                icon={<ArrowRight size={16} />}
                 onClick={handleNextStep}
-                disabled={!isWeightValid || formData.evaluationCriteria.length === 0}
+                disabled={saving}
               >
-                Next: Review & Publish
+                Next Step
               </Button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* =========================================================================
-          STEP 4: REVIEW & PUBLISH
-          ========================================================================= */}
-      {currentStep === 4 && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
-          {/* Status banner */}
-          <div
-            style={{
-              padding: '1.25rem',
-              background: '#ffffff',
-              border: '1px solid #e2e8f0',
-              borderRadius: '12px',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              boxShadow: 'var(--shadow-sm)'
-            }}
-          >
-            <div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                <Badge variant="purple" dot>
-                  Ready for Activation
-                </Badge>
-                <span style={{ fontSize: '12px', color: '#64748b' }}>
-                  Total 100% Weightage Calibrated
-                </span>
-              </div>
-              <h2 style={{ fontSize: '1.25rem', fontWeight: 700, marginTop: '4px', color: '#0f172a' }}>
-                {formData.title}
-              </h2>
-              <div style={{ fontSize: '13px', color: '#64748b', marginTop: '2px' }}>
-                {formData.department} • {formData.employmentType} • {formData.location} • {formData.minExperience}-{formData.maxExperience} yrs exp
-              </div>
-            </div>
-
-            <div style={{ display: 'flex', gap: '0.75rem' }}>
-              <Button variant="secondary" icon={<Save size={14} />} onClick={() => handleSavePosition('Draft')}>
-                Save as Draft
-              </Button>
+            ) : (
               <Button
                 variant="primary"
                 icon={<CheckCircle2 size={16} />}
-                onClick={() => handleSavePosition('Open')}
-                disabled={!isWeightValid}
+                onClick={() => handleSave('open')}
+                disabled={saving || !isWeight100}
+                title={!isWeight100 ? 'Criteria must total 100% to publish' : undefined}
               >
-                Publish Position
+                {saving ? 'Publishing...' : 'Publish Position'}
               </Button>
-            </div>
-          </div>
-
-          {/* Visual Distribution */}
-          <WeightageMeter criteria={formData.evaluationCriteria} />
-
-          {/* Review Grid: Basic Info & Requirements */}
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1.25rem' }}>
-            {/* Position Summary Card */}
-            <div className="card">
-              <div className="card-header">
-                <h3 className="card-title" style={{ fontSize: '1rem' }}>Position Information</h3>
-                <Button variant="subtle" size="sm" onClick={() => setCurrentStep(1)}>
-                  Edit
-                </Button>
-              </div>
-              <div className="card-body" style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem', fontSize: '13px' }}>
-                <div>
-                  <strong style={{ color: '#0f172a' }}>Mission & Purpose:</strong>
-                  <p style={{ color: '#475569', marginTop: '2px' }}>{formData.description}</p>
-                </div>
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.5rem', paddingTop: '0.5rem', borderTop: '1px solid #f1f5f9' }}>
-                  <div>
-                    <span style={{ color: '#94a3b8' }}>Vacancies:</span>{' '}
-                    <strong style={{ color: '#0f172a' }}>{formData.vacancies}</strong>
-                  </div>
-                  <div>
-                    <span style={{ color: '#94a3b8' }}>Workplace:</span>{' '}
-                    <strong style={{ color: '#0f172a' }}>{formData.workplaceType}</strong>
-                  </div>
-                  <div>
-                    <span style={{ color: '#94a3b8' }}>Hiring Manager:</span>{' '}
-                    <strong style={{ color: '#0f172a' }}>{formData.hiringManagerName}</strong>
-                  </div>
-                  <div>
-                    <span style={{ color: '#94a3b8' }}>Experience:</span>{' '}
-                    <strong style={{ color: '#0f172a' }}>{formData.minExperience}-{formData.maxExperience} yrs</strong>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            {/* Skills & Requirements Summary */}
-            <div className="card">
-              <div className="card-header">
-                <h3 className="card-title" style={{ fontSize: '1rem' }}>Requirements & Skills</h3>
-                <Button variant="subtle" size="sm" onClick={() => setCurrentStep(2)}>
-                  Edit
-                </Button>
-              </div>
-              <div className="card-body" style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
-                <div>
-                  <span style={{ fontSize: '12px', fontWeight: 600, color: '#334155' }}>Required Skills:</span>
-                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px', marginTop: '4px' }}>
-                    {formData.requiredSkills.map((s, i) => (
-                      <span key={i} className="skill-chip">
-                        {s}
-                      </span>
-                    ))}
-                  </div>
-                </div>
-
-                {formData.preferredSkills.length > 0 && (
-                  <div>
-                    <span style={{ fontSize: '12px', fontWeight: 600, color: '#334155' }}>Preferred Skills:</span>
-                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px', marginTop: '4px' }}>
-                      {formData.preferredSkills.map((s, i) => (
-                        <span key={i} className="skill-chip" style={{ background: '#f1f5f9', borderColor: '#e2e8f0', color: '#475569' }}>
-                          {s}
-                        </span>
-                      ))}
-                    </div>
-                  </div>
-                )}
-              </div>
-            </div>
-          </div>
-
-          {/* Evaluation Criteria Review Table */}
-          <div className="card">
-            <div className="card-header">
-              <div className="card-title-group">
-                <h3 className="card-title">Evaluation Framework Rubric</h3>
-                <p className="card-subtitle">Evidence markers configured for interview loops</p>
-              </div>
-              <Button variant="subtle" size="sm" onClick={() => setCurrentStep(3)}>
-                Edit Criteria
-              </Button>
-            </div>
-
-            <div className="table-container">
-              <table className="table">
-                <thead>
-                  <tr>
-                    <th>Criterion Name</th>
-                    <th>Weight</th>
-                    <th>Type</th>
-                    <th>Evidence Guidance</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {formData.evaluationCriteria.map((c, i) => (
-                    <tr key={c.id || i}>
-                      <td>
-                        <div style={{ fontWeight: 600, color: '#0f172a' }}>{c.name}</div>
-                        <div style={{ fontSize: '12px', color: '#64748b' }}>{c.description}</div>
-                      </td>
-                      <td>
-                        <strong style={{ fontSize: '14px', color: '#6366f1' }}>{c.weight}%</strong>
-                      </td>
-                      <td>
-                        {c.mandatory ? (
-                          <Badge variant="danger" dot>Mandatory</Badge>
-                        ) : (
-                          <Badge variant="neutral">Scored</Badge>
-                        )}
-                      </td>
-                      <td>
-                        <span style={{ fontSize: '12px', color: '#475569' }}>
-                          {c.evidenceGuidance || 'Standard scorecard'}
-                        </span>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </div>
-
-          {/* Bottom Action Footer */}
-          <div className="card" style={{ padding: '1rem 1.5rem' }}>
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-              <Button variant="secondary" icon={<ArrowLeft size={15} />} onClick={handlePrevStep}>
-                Back: Evaluation Framework
-              </Button>
-
-              <div style={{ display: 'flex', gap: '0.75rem' }}>
-                <Button variant="secondary" icon={<Save size={14} />} onClick={() => handleSavePosition('Draft')}>
-                  Save as Draft
-                </Button>
-                <Button
-                  variant="primary"
-                  icon={<CheckCircle2 size={16} />}
-                  onClick={() => handleSavePosition('Open')}
-                  disabled={!isWeightValid}
-                >
-                  Publish Position
-                </Button>
-              </div>
-            </div>
+            )}
           </div>
         </div>
-      )}
+      </div>
     </div>
   );
 };
-
-export default CreatePositionWizard;
